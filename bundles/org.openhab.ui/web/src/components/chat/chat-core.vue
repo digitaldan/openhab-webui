@@ -103,7 +103,7 @@
                   checkbox
                   :title="tool.label || tool.id"
                   :subtitle="tool.description"
-                  :checked="(assistSelectedLlmTools ?? []).includes(tool.id)"
+                  :checked="!assistExcludedLlmTools.includes(tool.id)"
                   @change="toggleTool(tool.id)" />
               </f7-list>
             </f7-popover>
@@ -255,6 +255,7 @@ import ChatToolCall from '@/components/chat/chat-tool-call.vue'
 import ChatToolWidget from '@/components/chat/chat-tool-widget.vue'
 import ChatToolReturn from '@/components/chat/chat-tool-return.vue'
 import ChatWelcome from '@/components/chat/chat-welcome.vue'
+import { llmToolsToSend, toggleExcludedTool } from '@/components/chat/llm-tool-selection'
 
 const uiOptionsStore = useUIOptionsStore()
 
@@ -274,9 +275,10 @@ const messages = ref<api.Message[]>([])
 const messageText = ref('')
 const settingsOpened = ref(false)
 const llmTools = ref<api.LlmTool[]>([])
-const { assistSelectedLlmTools, assistShowGenericToolVisualisation } = storeToRefs(uiOptionsStore)
+const { assistExcludedLlmTools, assistShowGenericToolVisualisation } = storeToRefs(uiOptionsStore)
 
 let sseConnection: SSEConnection | null = null
+let llmToolsLoaded: Promise<void> | undefined
 
 // Computed
 const suggestions = computed(() => [
@@ -292,7 +294,8 @@ const textareaRef = useTemplateRef<any>('messagebar')
 
 // Lifecycle
 onMounted(async () => {
-  await Promise.all([loadConversation(), loadLlmTools()])
+  llmToolsLoaded = loadLlmTools()
+  await Promise.all([loadConversation(), llmToolsLoaded])
   startSSE()
   useStatesStore().startTrackingStates()
 
@@ -426,12 +429,7 @@ function openSettings() {
  */
 async function loadLlmTools() {
   try {
-    const list = await api.getLlmTools()
-    llmTools.value = list ?? []
-
-    if (assistSelectedLlmTools.value === null) {
-      assistSelectedLlmTools.value = list?.map((t) => t.id) ?? []
-    }
+    llmTools.value = (await api.getLlmTools()) ?? []
   } catch (err) {
     console.error('Failed to load LLM tools:', err)
   }
@@ -464,13 +462,7 @@ async function loadConversation() {
 }
 
 function toggleTool(id: string) {
-  if (assistSelectedLlmTools.value === null) assistSelectedLlmTools.value = []
-  const idx = assistSelectedLlmTools.value.indexOf(id)
-  if (idx >= 0) {
-    assistSelectedLlmTools.value.splice(idx, 1)
-  } else {
-    assistSelectedLlmTools.value.push(id)
-  }
+  assistExcludedLlmTools.value = toggleExcludedTool(assistExcludedLlmTools.value, id)
 }
 
 /**
@@ -487,15 +479,19 @@ async function sendMessage() {
 
   busy.value = true
 
-  // Use selected LLM tools (default all selected)
-  const toolsParam = assistSelectedLlmTools.value ?? []
-
   try {
-    await api.interpretTextByDefaultInterpreter(
+    if (assistExcludedLlmTools.value.length) await llmToolsLoaded
+    // Sent as JSON because the query parameter form drops an empty list, which must mean no tools
+    await api.interpretJson(
       {
-        body: text,
-        conversation: props.conversationId,
-        llmTools: toolsParam
+        interpretationRequest: {
+          text,
+          conversationId: props.conversationId,
+          llmTools: llmToolsToSend(
+            llmTools.value.map((tool) => tool.id),
+            assistExcludedLlmTools.value
+          )
+        }
       },
       { parseAs: 'text' }
     )
