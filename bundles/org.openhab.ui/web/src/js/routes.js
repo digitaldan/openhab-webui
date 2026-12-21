@@ -1,4 +1,5 @@
 import { authorize, isLoggedIn, enforceAdminForRoute } from '@/js/openhab/auth'
+import { MCP_OAUTH_CALLBACK_PATH } from '@/js/openhab/mcp'
 import { beforeLeave } from '@/pages/useDirty'
 
 import HomePage from '../pages/home.vue'
@@ -41,6 +42,10 @@ const TransformationsEditPage = () => import('@/pages/settings/transformations/t
 
 const PersistenceSettingsPage = () => import('@/pages/settings/persistence/persistence-settings.vue')
 const PersistenceEditPage = () => import('@/pages/settings/persistence/persistence-edit.vue')
+
+const McpServersListPage = () => import('@/pages/settings/mcp/mcp-servers-list.vue')
+const McpServerEditPage = () => import('@/pages/settings/mcp/mcp-server-edit.vue')
+const McpOAuthCallbackPage = () => import('@/pages/mcp/mcp-oauth-callback.vue')
 
 const SemanticModelPage = () => import('@/pages/settings/model/model.vue')
 
@@ -223,6 +228,12 @@ export default [
     path: '/setup-wizard/',
     beforeEnter: [enforceAdminForRoute],
     async: loadAsync(SetupWizardPage)
+  },
+  {
+    // No admin check here: signing in would lose the query parameters of the login.
+    // The REST API checks the user instead.
+    path: MCP_OAUTH_CALLBACK_PATH,
+    async: loadAsync(McpOAuthCallbackPage)
   },
   {
     path: '/profile/',
@@ -425,6 +436,25 @@ export default [
             beforeEnter: [enforceAdminForRoute],
             beforeLeave: [checkDirtyBeforeLeave],
             async: loadAsync(PersistenceEditPage)
+          }
+        ]
+      },
+      {
+        path: 'mcp-servers/',
+        beforeEnter: [enforceAdminForRoute],
+        async: loadAsync(McpServersListPage),
+        routes: [
+          {
+            path: 'add',
+            beforeEnter: [enforceAdminForRoute],
+            beforeLeave: [checkDirtyBeforeLeave],
+            async: loadAsync(McpServerEditPage, { createMode: true })
+          },
+          {
+            path: ':serverId',
+            beforeEnter: [enforceAdminForRoute],
+            beforeLeave: [checkDirtyBeforeLeave],
+            async: loadAsync(McpServerEditPage)
           }
         ]
       },

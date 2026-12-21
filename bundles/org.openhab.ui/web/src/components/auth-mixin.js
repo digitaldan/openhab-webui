@@ -2,6 +2,7 @@ import { utils } from 'framework7'
 import { f7 } from 'framework7-vue'
 
 import { authorize, getAccessToken, setBasicCredentials, clearBasicCredentials, storeBasicCredentials } from '@/js/openhab/auth'
+import { MCP_OAUTH_CALLBACK_PATH } from '@/js/openhab/mcp'
 import { scheduleTokenRefresh, cancelTokenRefresh } from '@/js/openhab/token-refresh'
 
 import { useUserStore } from '@/js/stores/useUserStore'
@@ -18,7 +19,8 @@ export default {
     tryExchangeAuthorizationCode() {
       return new Promise((resolve, reject) => {
         const queryParams = utils.parseUrlQuery(window.location.href)
-        if (queryParams.code && queryParams.state) {
+        // The code and state on the MCP login callback page belong to that login, not to the sign-in to Main UI
+        if (queryParams.code && queryParams.state && window.location.pathname !== MCP_OAUTH_CALLBACK_PATH) {
           const authState = sessionStorage.getItem('openhab.ui:authState')
           sessionStorage.removeItem('openhab.ui:authState')
           if (window.history) {

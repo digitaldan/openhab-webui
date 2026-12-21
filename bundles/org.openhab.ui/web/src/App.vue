@@ -1067,6 +1067,9 @@ export default {
       } else if (this.currentPath.settings?.addons && navbarTitle()) {
         // The navbar title on these pages starts with "Configure ....", so don't add "Settings" in front of it
         title.unshift(navbarTitle())
+      } else if (this.currentPath.mcp) {
+        // The MCP login callback page has no navbar
+        title.unshift(this.$t('settings.mcp-servers.title'))
       } else {
         // Get the 3rd level path object
         // Example: '/settings/things/[uid]' -> {key: '[uid]', '[uid]': {$end: true}}
@@ -1099,6 +1102,8 @@ export default {
           currentSection = 'Persistence'
         } else if (this.currentPath.settings?.sitemaps) {
           currentSection = 'Sitemaps'
+        } else if (this.currentPath.settings?.['mcp-servers']) {
+          currentSection = this.$t('settings.mcp-servers.title')
         }
         title.unshift(currentSection)
       }

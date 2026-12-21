@@ -47,7 +47,7 @@ public class UIErrorPageServlet extends HttpServlet {
 
     private static final String INDEX_FILE = "/app/index.html";
     private static final Set<String> VALID_ROUTE_SEGMENTS = Set.of("about", "addons", "analyzer", "developer",
-            "equipment", "home", "locations", "overview", "page", "profile", "properties", "res", "settings",
+            "equipment", "home", "locations", "mcp", "overview", "page", "profile", "properties", "res", "settings",
             "setup-wizard");
 
     private final Logger logger = LoggerFactory.getLogger(UIErrorPageServlet.class);

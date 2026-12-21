@@ -82,6 +82,8 @@
   "settings.transformations.footer": "Make raw data human-readable",
   "settings.persistence.title": "Persistence",
   "settings.persistence.footer": "How to keep data for future use",
+  "settings.mcp-servers.title": "MCP Servers",
+  "settings.mcp-servers.footer": "Add tools from other services",
   "settings.pages.title": "Pages",
   "settings.pages.footer": "Design displays for user interaction",
   "settings.sitemaps.title": "Sitemaps",

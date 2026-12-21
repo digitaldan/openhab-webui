@@ -133,6 +133,16 @@ const adminMenuItems: Record<AdminMenuSection, AdminMenuItemDefinition[]> = {
       isVisible: (runtimeStore) => hasEndpoint(runtimeStore, 'persistence')
     },
     {
+      id: 'mcp-servers',
+      kind: 'link',
+      titleKey: 'settings.mcp-servers.title',
+      footerKey: 'settings.mcp-servers.footer',
+      link: '/settings/mcp-servers/',
+      icon: 'hammer',
+      pageGroup: 'configuration',
+      isVisible: (runtimeStore) => hasEndpoint(runtimeStore, 'mcp')
+    },
+    {
       id: 'pages',
       kind: 'link',
       titleKey: 'settings.pages.title',

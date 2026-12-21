@@ -1,0 +1,275 @@
+import { describe, it, expect, vi, afterEach } from 'vitest'
+
+import { client } from '@/api/client.gen'
+import { ApiError } from '@/js/hey-api'
+import {
+  MCP_LOGIN_CHANNEL,
+  MCP_SERVER_ID_PATTERN,
+  type McpServer,
+  announceMcpLogin,
+  canLogIn,
+  isHttpUrl,
+  isValidMcpServerId,
+  mcpErrorMessage,
+  mcpOAuthCallbackParams,
+  mcpOAuthCallbackUrl,
+  mcpServerForm,
+  mcpServerUpdate,
+  openMcpLogin,
+  secretUpdate,
+  toMcpServerUpdate
+} from './mcp'
+
+const server: McpServer = {
+  id: 'notion',
+  url: 'https://mcp.notion.com/mcp',
+  enabled: true,
+  adminOnly: true,
+  alwaysConfirm: false,
+  clientId: 'my-client',
+  tokenSet: false,
+  clientSecretSet: true,
+  loggedIn: true,
+  status: 'CONNECTED',
+  statusMessage: null,
+  toolCount: 12
+}
+
+function fakeWindow() {
+  return { opener: {} as unknown, location: { href: 'about:blank' }, close: vi.fn() }
+}
+
+afterEach(() => {
+  vi.restoreAllMocks()
+  vi.unstubAllGlobals()
+})
+
+describe('mcpOAuthCallbackUrl', () => {
+  it('puts the callback page on the given origin', () => {
+    expect(mcpOAuthCallbackUrl('http://192.168.1.10:8080')).toBe('http://192.168.1.10:8080/mcp/oauth/callback')
+    expect(mcpOAuthCallbackUrl('https://connect.myopenhab.org')).toBe('https://connect.myopenhab.org/mcp/oauth/callback')
+  })
+
+  it('uses the origin of the current page by default', () => {
+    expect(mcpOAuthCallbackUrl()).toBe(`${window.location.origin}/mcp/oauth/callback`)
+  })
+})
+
+describe('mcpOAuthCallbackParams', () => {
+  it('reads a successful login', () => {
+    expect(mcpOAuthCallbackParams('?code=abc%2F123&state=xyz&iss=https%3A%2F%2Fauth.example.com')).toEqual({
+      code: 'abc/123',
+      state: 'xyz',
+      iss: 'https://auth.example.com',
+      error: null,
+      errorDescription: null
+    })
+  })
+
+  it('reads a failed login and decodes + as a space', () => {
+    expect(mcpOAuthCallbackParams('?error=access_denied&error_description=The+user%20said+no&state=xyz')).toEqual({
+      code: null,
+      state: 'xyz',
+      iss: null,
+      error: 'access_denied',
+      errorDescription: 'The user said no'
+    })
+  })
+
+  it('returns nulls without a query', () => {
+    expect(mcpOAuthCallbackParams('')).toEqual({ code: null, state: null, iss: null, error: null, errorDescription: null })
+  })
+})
+
+describe('server ids', () => {
+  it('accepts letters, digits, _ and -', () => {
+    expect(isValidMcpServerId('search')).toBe(true)
+    expect(isValidMcpServerId('My_Server-2')).toBe(true)
+  })
+
+  it('rejects other ids', () => {
+    expect(isValidMcpServerId('')).toBe(false)
+    expect(isValidMcpServerId('my server')).toBe(false)
+    expect(isValidMcpServerId('a/b')).toBe(false)
+    expect(isValidMcpServerId('a.b')).toBe(false)
+  })
+
+  it('has a pattern that browsers accept, as they compile it with the v flag', () => {
+    const regex = new RegExp(`^(?:${MCP_SERVER_ID_PATTERN})$`, 'v')
+    expect(regex.test('My_Server-2')).toBe(true)
+    expect(regex.test('a b')).toBe(false)
+  })
+})
+
+describe('isHttpUrl', () => {
+  it('accepts http and https URLs only', () => {
+    expect(isHttpUrl('https://mcp.notion.com/mcp')).toBe(true)
+    expect(isHttpUrl('http://127.0.0.1:3000/mcp')).toBe(true)
+    expect(isHttpUrl('ftp://example.com')).toBe(false)
+    expect(isHttpUrl('mcp.notion.com')).toBe(false)
+    expect(isHttpUrl('')).toBe(false)
+  })
+})
+
+describe('canLogIn', () => {
+  it('offers a login when the server needs one and has no token', () => {
+    expect(canLogIn({ ...server, status: 'LOGIN_REQUIRED' })).toBe(true)
+  })
+
+  it('does not offer a login with a static token or another status', () => {
+    expect(canLogIn({ ...server, status: 'LOGIN_REQUIRED', tokenSet: true })).toBe(false)
+    expect(canLogIn({ ...server, status: 'ERROR' })).toBe(false)
+  })
+})
+
+describe('update payloads', () => {
+  it('keeps a secret when nothing is entered, removes it on request and sets it otherwise', () => {
+    expect(secretUpdate('', false)).toBeNull()
+    expect(secretUpdate('  ', false)).toBeNull()
+    expect(secretUpdate('', true)).toBe('')
+    expect(secretUpdate('new', true)).toBe('')
+    expect(secretUpdate(' new ', false)).toBe('new')
+  })
+
+  it('fills the form of a new server with defaults', () => {
+    expect(mcpServerForm()).toEqual({
+      id: '',
+      url: '',
+      enabled: true,
+      adminOnly: false,
+      alwaysConfirm: false,
+      clientId: '',
+      token: '',
+      removeToken: false,
+      clientSecret: '',
+      removeClientSecret: false
+    })
+  })
+
+  it('sends the form of an unchanged server without its secrets', () => {
+    expect(toMcpServerUpdate(mcpServerForm(server))).toEqual({
+      url: 'https://mcp.notion.com/mcp',
+      enabled: true,
+      adminOnly: true,
+      alwaysConfirm: false,
+      clientId: 'my-client',
+      token: null,
+      clientSecret: null
+    })
+  })
+
+  it('sends the changes of the form', () => {
+    const form = {
+      ...mcpServerForm(server),
+      url: ' https://example.com/mcp ',
+      clientId: '',
+      token: 'secret-token',
+      removeClientSecret: true
+    }
+    expect(toMcpServerUpdate(form)).toEqual({
+      url: 'https://example.com/mcp',
+      enabled: true,
+      adminOnly: true,
+      alwaysConfirm: false,
+      clientId: null,
+      token: 'secret-token',
+      clientSecret: ''
+    })
+  })
+
+  it('changes a flag of a server without touching its URL, client id or secrets', () => {
+    expect(mcpServerUpdate(server, { enabled: false })).toEqual({
+      url: 'https://mcp.notion.com/mcp',
+      enabled: false,
+      adminOnly: true,
+      alwaysConfirm: false,
+      clientId: 'my-client',
+      token: null,
+      clientSecret: null
+    })
+  })
+})
+
+describe('mcpErrorMessage', () => {
+  it('returns the message of an openHAB error body', async () => {
+    const response = new Response(JSON.stringify({ error: { message: 'No OAuth metadata', 'http-code': 400 } }), { status: 400 })
+    expect(await mcpErrorMessage(new ApiError('Bad request', response))).toBe('No OAuth metadata')
+  })
+
+  it('falls back to the status text without such a body', async () => {
+    expect(await mcpErrorMessage(new ApiError('Not Found', new Response('', { status: 404 })))).toBe('Not Found')
+    expect(await mcpErrorMessage(new Error('Network down'))).toBe('Network down')
+  })
+})
+
+describe('openMcpLogin', () => {
+  it('opens the window before the request and sends it to the login page', async () => {
+    const loginWindow = fakeWindow()
+    const open = vi.spyOn(window, 'open').mockReturnValue(loginWindow as unknown as Window)
+    let resolveLogin: (value: { loginUrl: string }) => void = () => {}
+    const request = vi.spyOn(client, 'request').mockReturnValue(
+      new Promise((resolve) => {
+        resolveLogin = resolve
+      }) as never
+    )
+
+    const result = openMcpLogin('notion', 'http://openhab:8080/mcp/oauth/callback')
+    // still inside the click: the window must be open already
+    expect(open).toHaveBeenCalledWith('', 'openhab-mcp-login', 'popup,width=600,height=720')
+    expect(request).toHaveBeenCalledWith(
+      expect.objectContaining({
+        method: 'POST',
+        url: '/mcp/servers/{id}/login',
+        path: { id: 'notion' },
+        body: { callbackUrl: 'http://openhab:8080/mcp/oauth/callback' }
+      })
+    )
+
+    resolveLogin({ loginUrl: 'https://auth.example.com/authorize?state=xyz' })
+    expect(await result).toBe(true)
+    expect(loginWindow.opener).toBeNull()
+    expect(loginWindow.location.href).toBe('https://auth.example.com/authorize?state=xyz')
+    expect(loginWindow.close).not.toHaveBeenCalled()
+  })
+
+  it('closes the window and passes on the error if the login cannot be started', async () => {
+    const loginWindow = fakeWindow()
+    vi.spyOn(window, 'open').mockReturnValue(loginWindow as unknown as Window)
+    const error = new ApiError('Bad request', new Response('', { status: 400 }))
+    vi.spyOn(client, 'request').mockRejectedValue(error)
+
+    await expect(openMcpLogin('notion')).rejects.toBe(error)
+    expect(loginWindow.close).toHaveBeenCalled()
+    expect(loginWindow.location.href).toBe('about:blank')
+  })
+
+  it('reports a blocked window without starting the login', async () => {
+    vi.spyOn(window, 'open').mockReturnValue(null)
+    const request = vi.spyOn(client, 'request')
+
+    expect(await openMcpLogin('notion')).toBe(false)
+    expect(request).not.toHaveBeenCalled()
+  })
+})
+
+describe('announceMcpLogin', () => {
+  it('posts the outcome on the login channel', () => {
+    const posted: { name: string; message: unknown }[] = []
+    vi.stubGlobal(
+      'BroadcastChannel',
+      class {
+        name: string
+        constructor(name: string) {
+          this.name = name
+        }
+        postMessage(message: unknown) {
+          posted.push({ name: this.name, message })
+        }
+        close() {}
+      }
+    )
+
+    announceMcpLogin({ ok: true, serverId: 'notion' })
+    expect(posted).toEqual([{ name: MCP_LOGIN_CHANNEL, message: { ok: true, serverId: 'notion' } }])
+  })
+})
