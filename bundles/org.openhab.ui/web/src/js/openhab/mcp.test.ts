@@ -9,6 +9,7 @@ import {
   announceMcpLogin,
   canLogIn,
   isHttpUrl,
+  isMcpOAuthCallbackPage,
   isValidMcpServerId,
   mcpErrorMessage,
   mcpOAuthCallbackParams,
@@ -35,6 +36,20 @@ const server: McpServer = {
   toolCount: 12
 }
 
+// core leaves out the fields that are null
+const serverWithoutNulls: McpServer = {
+  id: 'search',
+  url: 'http://127.0.0.1:3000/mcp',
+  enabled: false,
+  adminOnly: false,
+  alwaysConfirm: true,
+  tokenSet: true,
+  clientSecretSet: false,
+  loggedIn: false,
+  status: 'DISABLED',
+  toolCount: 0
+}
+
 function fakeWindow() {
   return { opener: {} as unknown, location: { href: 'about:blank' }, close: vi.fn() }
 }
@@ -52,6 +67,14 @@ describe('mcpOAuthCallbackUrl', () => {
 
   it('uses the origin of the current page by default', () => {
     expect(mcpOAuthCallbackUrl()).toBe(`${window.location.origin}/mcp/oauth/callback`)
+  })
+})
+
+describe('isMcpOAuthCallbackPage', () => {
+  it('recognizes the callback page only', () => {
+    expect(isMcpOAuthCallbackPage('/mcp/oauth/callback')).toBe(true)
+    expect(isMcpOAuthCallbackPage('/')).toBe(false)
+    expect(isMcpOAuthCallbackPage('/settings/mcp-servers/')).toBe(false)
   })
 })
 
@@ -116,9 +139,16 @@ describe('canLogIn', () => {
     expect(canLogIn({ ...server, status: 'LOGIN_REQUIRED' })).toBe(true)
   })
 
-  it('does not offer a login with a static token or another status', () => {
+  it('offers a login on an error, as a server may answer a forgotten token with one', () => {
+    expect(canLogIn({ ...server, status: 'ERROR', loggedIn: true })).toBe(true)
+  })
+
+  it('does not offer a login with a static token or while the server works', () => {
     expect(canLogIn({ ...server, status: 'LOGIN_REQUIRED', tokenSet: true })).toBe(false)
-    expect(canLogIn({ ...server, status: 'ERROR' })).toBe(false)
+    expect(canLogIn({ ...server, status: 'ERROR', tokenSet: true })).toBe(false)
+    expect(canLogIn({ ...server, status: 'CONNECTED' })).toBe(false)
+    expect(canLogIn({ ...server, status: 'CONNECTING' })).toBe(false)
+    expect(canLogIn({ ...server, status: 'DISABLED' })).toBe(false)
   })
 })
 
@@ -188,12 +218,32 @@ describe('update payloads', () => {
       clientSecret: null
     })
   })
+
+  it('copes with the fields core leaves out when they are null', () => {
+    expect(mcpServerForm(serverWithoutNulls).clientId).toBe('')
+    expect(mcpServerUpdate(serverWithoutNulls, { enabled: true })).toEqual({
+      url: 'http://127.0.0.1:3000/mcp',
+      enabled: true,
+      adminOnly: false,
+      alwaysConfirm: true,
+      clientId: null,
+      token: null,
+      clientSecret: null
+    })
+  })
 })
 
 describe('mcpErrorMessage', () => {
   it('returns the message of an openHAB error body', async () => {
     const response = new Response(JSON.stringify({ error: { message: 'No OAuth metadata', 'http-code': 400 } }), { status: 400 })
     expect(await mcpErrorMessage(new ApiError('Bad request', response))).toBe('No OAuth metadata')
+  })
+
+  it('returns the message of a 404 error body, e.g. for the login to an unknown server', async () => {
+    const response = new Response(JSON.stringify({ error: { message: 'MCP server foo not found', 'http-code': 404 } }), {
+      status: 404
+    })
+    expect(await mcpErrorMessage(new ApiError('Not Found', response))).toBe('MCP server foo not found')
   })
 
   it('falls back to the status text without such a body', async () => {

@@ -1213,12 +1213,7 @@ export default {
           } else {
             // we're just not signed in
             const refreshToken = this.getRefreshToken()
-            this.loadData().then(() => {
-              if (!refreshToken && useRuntimeStore().apiEndpoint('ui') && !useComponentsStore().page('overview')) {
-                // as there is no overview page, assume the setup wizard hasn't run yet so launch it right away
-                this.authorize(true)
-              }
-            })
+            this.loadData().then(() => this.authorizeForSetupIfNeeded(refreshToken))
           }
         })
 

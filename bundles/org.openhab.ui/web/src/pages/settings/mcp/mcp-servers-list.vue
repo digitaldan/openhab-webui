@@ -237,6 +237,8 @@ async function logIn(server: McpServer) {
   try {
     if (!(await openMcpLogin(server.id))) await showAlertDialog(t('mcp.login.popupBlocked'), t('mcp.login.failed'))
   } catch (err) {
+    // the server may have been deleted meanwhile
+    void load()
     await showAlertDialog(await mcpErrorMessage(err), t('mcp.login.failed'))
   }
 }

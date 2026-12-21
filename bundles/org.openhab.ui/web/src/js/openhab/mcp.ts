@@ -8,13 +8,14 @@ import { ApiError, getErrorMessage } from '@/js/hey-api'
 
 export type McpServerStatus = 'DISABLED' | 'CONNECTING' | 'CONNECTED' | 'LOGIN_REQUIRED' | 'ERROR'
 
+/** A server as core returns it. Core leaves out fields that are null. */
 export interface McpServer {
   id: string
   url: string
   enabled: boolean
   adminOnly: boolean
   alwaysConfirm: boolean
-  clientId: string | null
+  clientId?: string | null
   /** A static access token is stored. The token itself is never returned. */
   tokenSet: boolean
   /** An OAuth client secret is stored. The secret itself is never returned. */
@@ -22,7 +23,7 @@ export interface McpServer {
   /** OAuth tokens are stored for the server. */
   loggedIn: boolean
   status: McpServerStatus
-  statusMessage: string | null
+  statusMessage?: string | null
   toolCount: number
 }
 
@@ -164,6 +165,10 @@ export function mcpOAuthCallbackUrl(origin: string = window.location.origin): st
   return new URL(MCP_OAUTH_CALLBACK_PATH, origin).href
 }
 
+export function isMcpOAuthCallbackPage(pathname: string = window.location.pathname): boolean {
+  return pathname === MCP_OAUTH_CALLBACK_PATH
+}
+
 /** Reads the parameters of the callback page from its query string. Missing ones are null. */
 export function mcpOAuthCallbackParams(search: string): McpOAuthCallback {
   const params = new URLSearchParams(search)
@@ -183,8 +188,12 @@ export function announceMcpLogin(message: McpLoginMessage): void {
   channel.close()
 }
 
+/**
+ * Whether to offer a login. Core accepts one in any status unless a static token is set. It is offered on errors too,
+ * as some servers answer a forgotten token with an error instead of asking for a login.
+ */
 export function canLogIn(server: McpServer): boolean {
-  return server.status === 'LOGIN_REQUIRED' && !server.tokenSet
+  return (server.status === 'LOGIN_REQUIRED' || server.status === 'ERROR') && !server.tokenSet
 }
 
 export function isValidMcpServerId(id: string): boolean {
@@ -243,7 +252,7 @@ export function mcpServerUpdate(server: McpServer, changes: Partial<Pick<McpServ
     enabled: server.enabled,
     adminOnly: server.adminOnly,
     alwaysConfirm: server.alwaysConfirm,
-    clientId: server.clientId,
+    clientId: server.clientId ?? null,
     token: null,
     clientSecret: null,
     ...changes
