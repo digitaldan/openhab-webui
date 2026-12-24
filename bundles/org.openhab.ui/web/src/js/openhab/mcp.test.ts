@@ -151,10 +151,15 @@ describe('canLogIn', () => {
     expect(canLogIn({ ...server, status: 'ERROR', loggedIn: true })).toBe(true)
   })
 
-  it('does not offer a login with a static token or while the server works', () => {
+  it('offers a new login on a connected server that is logged in, as a tool may need more permissions', () => {
+    expect(canLogIn({ ...server, status: 'CONNECTED', loggedIn: true })).toBe(true)
+  })
+
+  it('does not offer a login with a static token or on a connected server without a login', () => {
     expect(canLogIn({ ...server, status: 'LOGIN_REQUIRED', tokenSet: true })).toBe(false)
     expect(canLogIn({ ...server, status: 'ERROR', tokenSet: true })).toBe(false)
-    expect(canLogIn({ ...server, status: 'CONNECTED' })).toBe(false)
+    expect(canLogIn({ ...server, status: 'CONNECTED', loggedIn: true, tokenSet: true })).toBe(false)
+    expect(canLogIn({ ...server, status: 'CONNECTED', loggedIn: false })).toBe(false)
     expect(canLogIn({ ...server, status: 'CONNECTING' })).toBe(false)
     expect(canLogIn({ ...server, status: 'DISABLED' })).toBe(false)
   })

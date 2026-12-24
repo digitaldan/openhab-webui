@@ -191,9 +191,11 @@ export function announceMcpLogin(message: McpLoginMessage): void {
 /**
  * Whether to offer a login. Core accepts one in any status unless a static token is set. It is offered on errors too,
  * as some servers answer a forgotten token with an error instead of asking for a login.
+ * On a connected server, a new login can grant permissions that a tool lacks.
  */
 export function canLogIn(server: McpServer): boolean {
-  return (server.status === 'LOGIN_REQUIRED' || server.status === 'ERROR') && !server.tokenSet
+  if (server.tokenSet) return false
+  return server.status === 'LOGIN_REQUIRED' || server.status === 'ERROR' || (server.status === 'CONNECTED' && server.loggedIn)
 }
 
 export function isValidMcpServerId(id: string): boolean {
