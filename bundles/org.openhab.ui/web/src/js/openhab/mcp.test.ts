@@ -18,6 +18,7 @@ import {
   mcpServerUpdate,
   openMcpLogin,
   secretUpdate,
+  storedSecretsKept,
   toMcpServerUpdate
 } from './mcp'
 
@@ -149,6 +150,36 @@ describe('canLogIn', () => {
     expect(canLogIn({ ...server, status: 'CONNECTED' })).toBe(false)
     expect(canLogIn({ ...server, status: 'CONNECTING' })).toBe(false)
     expect(canLogIn({ ...server, status: 'DISABLED' })).toBe(false)
+  })
+})
+
+describe('storedSecretsKept', () => {
+  const stored = { ...server, tokenSet: true }
+  const kept = (changes: { url?: string; clientId?: string }) => storedSecretsKept(stored, { ...mcpServerForm(stored), ...changes })
+
+  it('keeps both when only the path changes or the URL means the same address', () => {
+    expect(kept({})).toEqual({ token: true, clientSecret: true })
+    expect(kept({ url: 'https://MCP.notion.com:443/other ' })).toEqual({ token: true, clientSecret: true })
+  })
+
+  it('drops both when the scheme, host or port changes', () => {
+    for (const url of ['http://mcp.notion.com/mcp', 'https://example.com/mcp', 'https://mcp.notion.com:8443/mcp']) {
+      expect(kept({ url })).toEqual({ token: false, clientSecret: false })
+    }
+  })
+
+  it('drops only the client secret when the client id changes', () => {
+    expect(kept({ clientId: 'other' })).toEqual({ token: true, clientSecret: false })
+    expect(kept({ clientId: '' })).toEqual({ token: true, clientSecret: false })
+  })
+
+  it('does not count a URL that is still being typed as a change', () => {
+    expect(kept({ url: 'https://' })).toEqual({ token: true, clientSecret: true })
+  })
+
+  it('has nothing to keep when nothing is stored', () => {
+    const empty = { ...server, tokenSet: false, clientSecretSet: false }
+    expect(storedSecretsKept(empty, mcpServerForm(empty))).toEqual({ token: false, clientSecret: false })
   })
 })
 

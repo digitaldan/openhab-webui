@@ -224,6 +224,17 @@ export function mcpServerForm(server?: McpServer): McpServerForm {
   }
 }
 
+/**
+ * Returns which stored secrets core keeps when the form is saved. It drops both when the scheme, host or port of the URL
+ * changes, and the client secret when the client id changes. An incomplete URL counts as unchanged.
+ */
+export function storedSecretsKept(server: McpServer, form: McpServerForm): { token: boolean; clientSecret: boolean } {
+  const url = form.url.trim()
+  const sameOrigin = !isHttpUrl(url) || new URL(url).origin === new URL(server.url).origin
+  const sameClient = form.clientId.trim() === (server.clientId ?? '')
+  return { token: sameOrigin && server.tokenSet, clientSecret: sameOrigin && sameClient && server.clientSecretSet }
+}
+
 /** Returns the value to send for a write-only secret: null keeps the stored value, an empty string removes it. */
 export function secretUpdate(input: string, remove: boolean): string | null {
   if (remove) return ''

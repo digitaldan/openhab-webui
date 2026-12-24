@@ -93,4 +93,20 @@ describe('mcp-server-edit', () => {
     expect(dialog.children).toHaveLength(0)
     expect(dialog.textContent).toBe('Failed: <img src=x onerror="alert(1)">')
   })
+
+  it('asks for the secrets again when the address changes', async () => {
+    vi.spyOn(client, 'request').mockResolvedValue(server as never)
+    await mountPage({ serverId: 'notion' })
+    expect(field('Access Token').attributes('placeholder')).toBe('Set, leave empty to keep it')
+    expect(field('OAuth Client Secret').attributes('placeholder')).toBe('Set, leave empty to keep it')
+
+    await field('OAuth Client ID').setValue('other-client')
+    expect(field('Access Token').attributes('placeholder')).toBe('Set, leave empty to keep it')
+    expect(field('OAuth Client Secret').attributes('placeholder')).toBe('Enter it again')
+    expect(field('OAuth Client Secret').attributes('data-info')).toContain('will be removed')
+
+    await field('URL').setValue('https://example.com/mcp')
+    expect(field('Access Token').attributes('placeholder')).toBe('Enter it again')
+    expect(field('Access Token').attributes('data-info')).toContain('will be removed')
+  })
 })
