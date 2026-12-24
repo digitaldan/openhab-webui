@@ -34,7 +34,7 @@ import { useI18n } from 'vue-i18n'
 
 import { ApiError, isUnauthorized } from '@/js/hey-api'
 import { loadLocaleMessages } from '@/js/i18n'
-import { announceMcpLogin, finishMcpLogin, mcpErrorMessage, mcpOAuthCallbackParams } from '@/js/openhab/mcp'
+import { MCP_OAUTH_CALLBACK_PATH, announceMcpLogin, finishMcpLogin, mcpErrorMessage, mcpOAuthCallbackParams } from '@/js/openhab/mcp'
 import { useUIOptionsStore } from '@/js/stores/useUIOptionsStore'
 
 // --- Constants/Store/Types ---
@@ -43,6 +43,7 @@ const { t, mergeLocaleMessage } = useI18n({ useScope: 'local' })
 // --- Defines ---
 const props = defineProps<{
   f7route: Router.Route
+  f7router: Router.Router
 }>()
 
 // --- State/Data ---
@@ -90,8 +91,10 @@ onMounted(async () => {
 })
 
 // --- Methods ---
-// The page is shown in a small login window, so leave out the sidebar
 function onPageBeforeIn() {
+  // The code works only once, so a reload must not send it again. Before this event the router would put it back.
+  props.f7router.updateCurrentUrl(MCP_OAUTH_CALLBACK_PATH)
+  // The page is shown in a small login window, so leave out the sidebar
   f7.panel.get('left')?.disableVisibleBreakpoint()
 }
 
