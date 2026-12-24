@@ -138,6 +138,7 @@ import {
   putMcpServer,
   toMcpServerUpdate
 } from '@/js/openhab/mcp'
+import { escapeHtml } from '@/pages/list-helpers'
 import { useDirty } from '@/pages/useDirty'
 
 // --- Constants/Store/Types ---
@@ -219,15 +220,15 @@ async function save() {
   saving = true
   try {
     if (props.createMode && (await mcpServerExists(id))) {
-      await showAlertDialog(t('mcp.edit.idExists', { id }), t('mcp.edit.saveFailed'))
+      await showAlertDialog(t('mcp.edit.idExists', { id: escapeHtml(id) }), t('mcp.edit.saveFailed'))
       return
     }
     await putMcpServer(id, toMcpServerUpdate(values))
     dirty.value = false
-    void showToast(t('mcp.edit.saved', { id }))
+    void showToast(t('mcp.edit.saved', { id: escapeHtml(id) }))
     props.f7router.back('/settings/mcp-servers/', { force: true })
   } catch (err) {
-    await showAlertDialog(await mcpErrorMessage(err), t('mcp.edit.saveFailed'))
+    await showAlertDialog(escapeHtml(await mcpErrorMessage(err)), t('mcp.edit.saveFailed'))
   } finally {
     saving = false
   }
@@ -236,14 +237,15 @@ async function save() {
 async function remove() {
   const id = props.serverId
   if (!id) return
-  if (!(await showConfirmDialog(t('mcp.servers.deleteConfirm', { id }), t('mcp.servers.deleteTitle')))) return
+  const question = t('mcp.servers.deleteConfirm', { id: escapeHtml(id) })
+  if (!(await showConfirmDialog(question, t('mcp.servers.deleteTitle')))) return
   try {
     await deleteMcpServer(id)
     dirty.value = false
-    void showToast(t('mcp.servers.deleted', { id }))
+    void showToast(t('mcp.servers.deleted', { id: escapeHtml(id) }))
     props.f7router.back('/settings/mcp-servers/', { force: true })
   } catch (err) {
-    await showAlertDialog(await mcpErrorMessage(err), t('mcp.servers.actionFailed'))
+    await showAlertDialog(escapeHtml(await mcpErrorMessage(err)), t('mcp.servers.actionFailed'))
   }
 }
 </script>

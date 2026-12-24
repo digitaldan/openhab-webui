@@ -94,6 +94,7 @@ import {
   openMcpLogin,
   putMcpServer
 } from '@/js/openhab/mcp'
+import { escapeHtml } from '@/pages/list-helpers'
 
 // --- Constants/Store/Types ---
 // The status of a server changes after it connects, so the list is refreshed while the page is shown
@@ -174,7 +175,7 @@ async function load() {
 
 function onLoginFinished(message: McpLoginMessage) {
   void load()
-  if (message?.ok && message.serverId) void showToast(t('mcp.servers.loggedIn', { id: message.serverId }))
+  if (message?.ok && message.serverId) void showToast(t('mcp.servers.loggedIn', { id: escapeHtml(message.serverId) }))
 }
 
 function statusColor(status: McpServerStatus): string {
@@ -206,7 +207,7 @@ async function run(server: McpServer, action: () => Promise<unknown>) {
   try {
     await action()
   } catch (err) {
-    await showAlertDialog(await mcpErrorMessage(err), t('mcp.servers.actionFailed'))
+    await showAlertDialog(escapeHtml(await mcpErrorMessage(err)), t('mcp.servers.actionFailed'))
   } finally {
     busy.value = null
     void load()
@@ -220,15 +221,16 @@ function toggleEnabled(server: McpServer) {
 function logOut(server: McpServer) {
   void run(server, async () => {
     await logOutOfMcpServer(server.id)
-    void showToast(t('mcp.servers.loggedOut', { id: server.id }))
+    void showToast(t('mcp.servers.loggedOut', { id: escapeHtml(server.id) }))
   })
 }
 
 async function remove(server: McpServer) {
-  if (!(await showConfirmDialog(t('mcp.servers.deleteConfirm', { id: server.id }), t('mcp.servers.deleteTitle')))) return
+  const question = t('mcp.servers.deleteConfirm', { id: escapeHtml(server.id) })
+  if (!(await showConfirmDialog(question, t('mcp.servers.deleteTitle')))) return
   await run(server, async () => {
     await deleteMcpServer(server.id)
-    void showToast(t('mcp.servers.deleted', { id: server.id }))
+    void showToast(t('mcp.servers.deleted', { id: escapeHtml(server.id) }))
   })
 }
 
@@ -239,7 +241,7 @@ async function logIn(server: McpServer) {
   } catch (err) {
     // the server may have been deleted meanwhile
     void load()
-    await showAlertDialog(await mcpErrorMessage(err), t('mcp.login.failed'))
+    await showAlertDialog(escapeHtml(await mcpErrorMessage(err)), t('mcp.login.failed'))
   }
 }
 </script>
