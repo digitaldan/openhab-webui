@@ -10,6 +10,7 @@ import {
   canLogIn,
   isHttpUrl,
   isMcpOAuthCallbackPage,
+  isReservedMcpServerId,
   isValidMcpServerId,
   mcpErrorMessage,
   mcpOAuthCallbackParams,
@@ -116,6 +117,12 @@ describe('server ids', () => {
     expect(isValidMcpServerId('my server')).toBe(false)
     expect(isValidMcpServerId('a/b')).toBe(false)
     expect(isValidMcpServerId('a.b')).toBe(false)
+  })
+
+  it('reserves the address of the page to add a server', () => {
+    expect(isReservedMcpServerId('add')).toBe(true)
+    expect(isReservedMcpServerId('Add')).toBe(true)
+    expect(isReservedMcpServerId('address')).toBe(false)
   })
 
   it('has a pattern that browsers accept, as they compile it with the v flag', () => {

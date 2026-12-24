@@ -28,6 +28,7 @@
   "mcp.edit.idPlaceholder": "A unique identifier, e.g. search",
   "mcp.edit.idInfo": "Required. Letters, digits, _ and - only. Cannot be changed later.",
   "mcp.edit.idInvalid": "Use letters, digits, _ and - only",
+  "mcp.edit.idReserved": "The ID {id} cannot be used, as Main UI needs it for the page to add a server. Choose another one.",
   "mcp.edit.idExists": "An MCP server with the ID {id} already exists.",
   "mcp.edit.url": "URL",
   "mcp.edit.urlInfo": "Required. The address of the server's Streamable HTTP endpoint.",

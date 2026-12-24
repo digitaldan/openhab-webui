@@ -132,6 +132,7 @@ import {
   deleteMcpServer,
   getMcpServer,
   isHttpUrl,
+  isReservedMcpServerId,
   isValidMcpServerId,
   mcpErrorMessage,
   mcpServerExists,
@@ -224,6 +225,10 @@ async function save() {
   const id = props.createMode ? values.id.trim() : (props.serverId ?? '')
   if (!isValidMcpServerId(id)) {
     await showAlertDialog(t('mcp.edit.idInvalid'), t('mcp.edit.saveFailed'))
+    return
+  }
+  if (props.createMode && isReservedMcpServerId(id)) {
+    await showAlertDialog(t('mcp.edit.idReserved', { id: escapeHtml(id) }), t('mcp.edit.saveFailed'))
     return
   }
   if (!isHttpUrl(values.url.trim())) {

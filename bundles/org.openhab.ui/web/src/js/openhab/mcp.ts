@@ -200,6 +200,11 @@ export function isValidMcpServerId(id: string): boolean {
   return new RegExp(`^(?:${MCP_SERVER_ID_PATTERN})$`).test(id)
 }
 
+/** The page to add a server is at the address that a server with this id would have. Routes ignore the case. */
+export function isReservedMcpServerId(id: string): boolean {
+  return id.toLowerCase() === 'add'
+}
+
 export function isHttpUrl(value: string): boolean {
   try {
     const url = new URL(value)

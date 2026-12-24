@@ -109,4 +109,15 @@ describe('mcp-server-edit', () => {
     expect(field('Access Token').attributes('placeholder')).toBe('Enter it again')
     expect(field('Access Token').attributes('data-info')).toContain('will be removed')
   })
+
+  it('does not create a server with an id that could not be edited', async () => {
+    const request = vi.spyOn(client, 'request')
+    await mountPage({ createMode: true })
+    await field('ID').setValue('add')
+    await field('URL').setValue('https://example.com/mcp')
+    await save()
+
+    expect(alert.mock.calls[0]![0]).toContain('The ID add cannot be used')
+    expect(request).not.toHaveBeenCalled()
+  })
 })
