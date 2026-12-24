@@ -76,7 +76,7 @@
             icon-md="material:settings"
             popover-open="#chat-settings-popover">
             <!-- Settings Popover -->
-            <f7-popover id="chat-settings-popover" class="chat-settings-popover">
+            <f7-popover id="chat-settings-popover" class="chat-settings-popover" @popover:open="refreshLlmTools">
               <f7-list dividers>
                 <f7-list-item :title="t('chat.settingsTitle')">
                   <template #after>
@@ -278,7 +278,6 @@ const llmTools = ref<api.LlmTool[]>([])
 const { assistExcludedLlmTools, assistShowGenericToolVisualisation } = storeToRefs(uiOptionsStore)
 
 let sseConnection: SSEConnection | null = null
-let llmToolsLoaded: Promise<void> | undefined
 
 // Computed
 const suggestions = computed(() => [
@@ -294,8 +293,7 @@ const textareaRef = useTemplateRef<any>('messagebar')
 
 // Lifecycle
 onMounted(async () => {
-  llmToolsLoaded = loadLlmTools()
-  await Promise.all([loadConversation(), llmToolsLoaded])
+  await Promise.all([loadConversation(), refreshLlmTools()])
   startSSE()
   useStatesStore().startTrackingStates()
 
@@ -426,10 +424,21 @@ function openSettings() {
 
 /**
  * Load available LLM tools.
+ *
+ * @throws the error of the request
  */
-async function loadLlmTools() {
+async function loadLlmTools(): Promise<api.LlmTool[]> {
+  const tools = (await api.getLlmTools()) ?? []
+  llmTools.value = tools
+  return tools
+}
+
+/**
+ * Update the listed LLM tools, or keep the current list if that fails.
+ */
+async function refreshLlmTools() {
   try {
-    llmTools.value = (await api.getLlmTools()) ?? []
+    await loadLlmTools()
   } catch (err) {
     console.error('Failed to load LLM tools:', err)
   }
@@ -479,18 +488,29 @@ async function sendMessage() {
 
   busy.value = true
 
+  let toolIds: string[] = []
+  if (assistExcludedLlmTools.value.length) {
+    try {
+      // Tools can be added at any time, and a tool missing from the list would count as turned off
+      toolIds = (await loadLlmTools()).map((tool) => tool.id)
+    } catch (err) {
+      console.error('Failed to load LLM tools:', err)
+      void showToast(t('chat.toolsLoadError'))
+      // The user may have typed on meanwhile
+      messageText.value = [text, messageText.value].filter(Boolean).join(' ')
+      busy.value = false
+      return
+    }
+  }
+
   try {
-    if (assistExcludedLlmTools.value.length) await llmToolsLoaded
     // Sent as JSON because the query parameter form drops an empty list, which must mean no tools
     await api.interpretJson(
       {
         interpretationRequest: {
           text,
           conversationId: props.conversationId,
-          llmTools: llmToolsToSend(
-            llmTools.value.map((tool) => tool.id),
-            assistExcludedLlmTools.value
-          )
+          llmTools: llmToolsToSend(toolIds, assistExcludedLlmTools.value)
         }
       },
       { parseAs: 'text' }
