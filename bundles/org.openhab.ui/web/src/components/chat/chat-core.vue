@@ -516,6 +516,8 @@ async function sendMessage() {
       { parseAs: 'text' }
     )
   } catch (err) {
+    // No answer will arrive that would end the busy state
+    busy.value = false
     void showToast(t('chat.errorMessage'))
     console.error('Failed to send text to interpreter:', err)
     await loadConversation()

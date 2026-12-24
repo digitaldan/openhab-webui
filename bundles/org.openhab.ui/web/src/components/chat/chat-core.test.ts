@@ -121,6 +121,16 @@ describe('chat-core', () => {
     expect(api.interpretJson.mock.calls[0]![0].interpretationRequest.llmTools).toBeUndefined()
   })
 
+  it('can send again after sending failed', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    await mountChat([])
+    api.interpretJson.mockRejectedValueOnce(new Error('Failed'))
+    await send('hello')
+    await send('hello again')
+
+    expect(api.interpretJson).toHaveBeenCalledTimes(2)
+  })
+
   it('loads the tools again when the settings open', async () => {
     await mountChat([])
     api.getLlmTools.mockResolvedValue(tools('a', 'b', 'new'))
