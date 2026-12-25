@@ -147,6 +147,7 @@ import { mapStores, mapWritableState } from 'pinia'
 import AddonSection from './addon-section.vue'
 import { getAdminMenuPageSections } from '@/js/admin-menu'
 
+import { ASSISTANT_ACCESS_SERVICE_ID } from '@/js/openhab/assistant-access'
 import { useComponentsStore } from '@/js/stores/useComponentsStore'
 import { useRuntimeStore } from '@/js/stores/useRuntimeStore'
 import { BREAKPOINTS } from '@/js/constants/breakpoints'
@@ -243,7 +244,7 @@ export default {
       if (useRuntimeStore().apiEndpoint('services')) {
         api.getServices().then((data) => {
           this.systemServices = data
-            .filter((s) => s.category === 'system' && s.id !== 'org.openhab.persistence')
+            .filter((s) => s.category === 'system' && s.id !== 'org.openhab.persistence' && s.id !== ASSISTANT_ACCESS_SERVICE_ID)
             .sort((s1, s2) => this.sortByLabel(s1, s2))
           this.addonsServices = data.filter((s) => s.category !== 'system').sort((s1, s2) => this.sortByLabel(s1, s2))
           this.servicesLoaded = true

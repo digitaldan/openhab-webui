@@ -1110,6 +1110,8 @@ export default {
           currentSection = 'Sitemaps'
         } else if (this.currentPath.settings?.['mcp-servers']) {
           currentSection = this.$t('settings.mcp-servers.title')
+        } else if (this.currentPath.settings?.['assistant-access']) {
+          currentSection = this.$t('settings.assistant-access.title')
         }
         title.unshift(currentSection)
       }

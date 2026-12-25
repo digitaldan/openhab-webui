@@ -143,6 +143,16 @@ const adminMenuItems: Record<AdminMenuSection, AdminMenuItemDefinition[]> = {
       isVisible: (runtimeStore) => hasEndpoint(runtimeStore, 'mcp')
     },
     {
+      id: 'assistant-access',
+      kind: 'link',
+      titleKey: 'settings.assistant-access.title',
+      footerKey: 'settings.assistant-access.footer',
+      link: '/settings/assistant-access',
+      icon: 'lock_shield',
+      pageGroup: 'configuration',
+      isVisible: (runtimeStore) => hasEndpoint(runtimeStore, 'voice')
+    },
+    {
       id: 'pages',
       kind: 'link',
       titleKey: 'settings.pages.title',

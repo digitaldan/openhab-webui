@@ -45,6 +45,7 @@ const PersistenceEditPage = () => import('@/pages/settings/persistence/persisten
 
 const McpServersListPage = () => import('@/pages/settings/mcp/mcp-servers-list.vue')
 const McpServerEditPage = () => import('@/pages/settings/mcp/mcp-server-edit.vue')
+const AssistantAccessPage = () => import('@/pages/settings/assistant-access/assistant-access.vue')
 const McpOAuthCallbackPage = () => import('@/pages/mcp/mcp-oauth-callback.vue')
 
 const SemanticModelPage = () => import('@/pages/settings/model/model.vue')
@@ -457,6 +458,11 @@ export default [
             async: loadAsync(McpServerEditPage)
           }
         ]
+      },
+      {
+        path: 'assistant-access',
+        beforeEnter: [enforceAdminForRoute],
+        async: loadAsync(AssistantAccessPage)
       },
       {
         path: 'rules/',

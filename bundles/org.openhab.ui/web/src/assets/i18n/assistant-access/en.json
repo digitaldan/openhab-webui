@@ -1,0 +1,20 @@
+{
+  "access.title": "Assistant Access",
+  "access.description": "Assistants can use the Items, rules and MCP servers you have shared. What else they can do depends on who is asking.",
+  "access.loadFailed": "Could not load the settings: {message}",
+  "access.saveFailed": "Could not save the change",
+  "access.full.title": "Full access for administrators",
+  "access.full.on": "Assistants can do anything an administrator can when an administrator asks. Item permissions don't apply.",
+  "access.full.off": "Assistants can only use what you have shared, also when an administrator asks.",
+  "access.full.confirm": "Assistants will be able to do anything an administrator can when an administrator asks. Item permissions don't apply then.",
+  "access.full.confirmSources": "Anyone these microphones can hear can then act as an administrator: {sources}",
+  "access.sources.title": "Microphones",
+  "access.sources.description": "What is said to a microphone is done as the user you choose. Microphones of devices that are logged in use that login and are not listed.",
+  "access.sources.empty": "No microphones found",
+  "access.sources.anonymous": "Not logged in",
+  "access.sources.unavailable": "Not connected",
+  "access.sources.missingUser": "{user} (deleted)",
+  "access.sources.admin": "{user} (administrator)",
+  "access.sources.adminTitle": "Assign an administrator?",
+  "access.sources.adminConfirm": "Anyone this microphone can hear can act as an administrator when full access is on."
+}
