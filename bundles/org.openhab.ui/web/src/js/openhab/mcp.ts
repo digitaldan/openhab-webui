@@ -13,7 +13,7 @@ export interface McpServer {
   id: string
   url: string
   enabled: boolean
-  adminOnly: boolean
+  shared: boolean
   alwaysConfirm: boolean
   clientId?: string | null
   /** A static access token is stored. The token itself is never returned. */
@@ -34,7 +34,7 @@ export interface McpServer {
 export interface McpServerUpdate {
   url: string
   enabled: boolean
-  adminOnly: boolean
+  shared: boolean
   alwaysConfirm: boolean
   clientId: string | null
   token: string | null
@@ -62,7 +62,7 @@ export interface McpServerForm {
   id: string
   url: string
   enabled: boolean
-  adminOnly: boolean
+  shared: boolean
   alwaysConfirm: boolean
   clientId: string
   token: string
@@ -221,7 +221,7 @@ export function mcpServerForm(server?: McpServer): McpServerForm {
     id: server?.id ?? '',
     url: server?.url ?? '',
     enabled: server?.enabled ?? true,
-    adminOnly: server?.adminOnly ?? false,
+    shared: server?.shared ?? false,
     alwaysConfirm: server?.alwaysConfirm ?? false,
     clientId: server?.clientId ?? '',
     token: '',
@@ -252,7 +252,7 @@ export function toMcpServerUpdate(form: McpServerForm): McpServerUpdate {
   return {
     url: form.url.trim(),
     enabled: form.enabled,
-    adminOnly: form.adminOnly,
+    shared: form.shared,
     alwaysConfirm: form.alwaysConfirm,
     clientId: form.clientId.trim() || null,
     token: secretUpdate(form.token, form.removeToken),
@@ -268,7 +268,7 @@ export function mcpServerUpdate(server: McpServer, changes: Partial<Pick<McpServ
   return {
     url: server.url,
     enabled: server.enabled,
-    adminOnly: server.adminOnly,
+    shared: server.shared,
     alwaysConfirm: server.alwaysConfirm,
     clientId: server.clientId ?? null,
     token: null,

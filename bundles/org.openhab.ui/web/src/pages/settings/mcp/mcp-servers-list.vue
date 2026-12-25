@@ -196,7 +196,7 @@ function statusColor(status: McpServerStatus): string {
 function details(server: McpServer): string {
   const parts: string[] = []
   if (server.status === 'CONNECTED') parts.push(t('mcp.servers.toolCount', server.toolCount))
-  if (server.adminOnly) parts.push(t('mcp.servers.adminOnly'))
+  if (server.shared) parts.push(t('mcp.servers.shared'))
   if (server.alwaysConfirm) parts.push(t('mcp.servers.alwaysConfirm'))
   return parts.join(' · ')
 }

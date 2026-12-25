@@ -49,9 +49,9 @@
                 <f7-toggle :checked="form.enabled" @toggle:change="form.enabled = $event" />
               </template>
             </f7-list-item>
-            <f7-list-item :title="t('mcp.edit.adminOnly')" :footer="t('mcp.edit.adminOnlyInfo')">
+            <f7-list-item :title="t('mcp.edit.shared')" :footer="t('mcp.edit.sharedInfo')">
               <template #after>
-                <f7-toggle :checked="form.adminOnly" @toggle:change="form.adminOnly = $event" />
+                <f7-toggle :checked="form.shared" @toggle:change="form.shared = $event" />
               </template>
             </f7-list-item>
             <f7-list-item :title="t('mcp.edit.alwaysConfirm')" :footer="t('mcp.edit.alwaysConfirmInfo')">

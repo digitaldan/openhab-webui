@@ -20,7 +20,7 @@ const server: McpServer = {
   id: 'notion',
   url: 'https://mcp.notion.com/mcp',
   enabled: true,
-  adminOnly: false,
+  shared: false,
   alwaysConfirm: false,
   clientId: 'my-client',
   tokenSet: true,
