@@ -30,6 +30,7 @@ import cloneDeep from 'lodash/cloneDeep'
 
 import ConfigSheet from '@/components/config/config-sheet.vue'
 import { showToast } from '@/js/dialog-promises'
+import { ASSISTANT_ACCESS_PATH, ASSISTANT_ACCESS_SERVICE_ID } from '@/js/openhab/assistant-access'
 import { useDirty } from '@/pages/useDirty'
 
 export default {
@@ -50,7 +51,9 @@ export default {
       configDescriptions: null,
       config: null,
       savedConfig: {},
-      loading: true
+      loading: true,
+      ownPage: null,
+      pageIn: false
     }
   },
   watch: {
@@ -76,14 +79,21 @@ export default {
       this.f7router.back()
     },
     onPageAfterIn() {
+      this.pageIn = true
+      this.openOwnPage()
       if (window) {
         window.addEventListener('keydown', this.keyDown)
       }
     },
     onPageBeforeOut() {
+      this.pageIn = false
       if (window) {
         window.removeEventListener('keydown', this.keyDown)
       }
+    },
+    openOwnPage() {
+      // the router can only replace this page while it is the one shown
+      if (this.ownPage && this.pageIn) this.f7router.navigate(this.ownPage, { reloadCurrent: true })
     },
     keyDown(ev) {
       if (ev.keyCode === 83 && (ev.ctrlKey || ev.metaKey) && !(ev.altKey || ev.shiftKey)) {
@@ -95,6 +105,13 @@ export default {
   },
   created() {
     this.$oh.api.get('/rest/services/' + this.serviceId).then((data) => {
+      // This service has its own page, which asks before full access is turned on. The ID in the answer tells which
+      // service the address leads to.
+      if (data.id === ASSISTANT_ACCESS_SERVICE_ID) {
+        this.ownPage = ASSISTANT_ACCESS_PATH
+        this.openOwnPage()
+        return
+      }
       this.service = data
 
       if (this.service.configDescriptionURI) {
