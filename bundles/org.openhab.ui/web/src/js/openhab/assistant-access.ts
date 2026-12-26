@@ -8,6 +8,9 @@ import { client } from '@/api/client.gen'
 
 export const ASSISTANT_ACCESS_SERVICE_ID = 'org.openhab.assistantaccess'
 
+/** The route of the page that changes the settings of the service. */
+export const ASSISTANT_ACCESS_PATH = '/settings/assistant-access'
+
 export interface AudioSourceUser {
   id: string
   label: string

@@ -1,5 +1,5 @@
 <template>
-  <f7-page ref="pageMcpServerEdit" class="mcp-server-edit-page">
+  <f7-page ref="pageMcpServerEdit" class="mcp-server-edit-page" @page:beforein="loadFullAccess">
     <f7-navbar>
       <oh-nav-content
         :title="pageTitle + dirtyIndicator"
@@ -18,6 +18,12 @@
     <f7-block v-if="loaded" class="block-narrow">
       <f7-col>
         <group-box :title="t('mcp.edit.server')">
+          <f7-block-footer v-if="accessHint" class="padding-horizontal">
+            {{ accessHint }}
+            <f7-link :href="ASSISTANT_ACCESS_PATH">
+              {{ t('mcp.access.link') }}
+            </f7-link>
+          </f7-block-footer>
           <f7-list inline-labels no-hairlines-md>
             <f7-list-input
               v-if="createMode"
@@ -125,6 +131,7 @@ import { onKeyStroke } from '@vueuse/core'
 
 import { showAlertDialog, showConfirmDialog, showToast } from '@/js/dialog-promises'
 import { loadLocaleMessages } from '@/js/i18n'
+import { ASSISTANT_ACCESS_PATH, getFullAccess } from '@/js/openhab/assistant-access'
 import {
   MCP_SERVER_ID_PATTERN,
   type McpServer,
@@ -134,6 +141,7 @@ import {
   isHttpUrl,
   isReservedMcpServerId,
   isValidMcpServerId,
+  mcpAccessHint,
   mcpErrorMessage,
   mcpServerExists,
   mcpServerForm,
@@ -164,6 +172,8 @@ const server = ref<McpServer | null>(null)
 // only set when loading, so the section does not close while the user edits it
 const advancedOpened = ref<boolean>(false)
 const loadError = ref<string | null>(null)
+// null while it is not known
+const fullAccess = ref<boolean | null>(null)
 let saving = false
 
 // --- Computed ---
@@ -171,6 +181,10 @@ const pageTitle = computed(() => (props.createMode ? t('mcp.edit.addTitle') : (p
 const secretsKept = computed(() => (server.value ? storedSecretsKept(server.value, form.value) : { token: false, clientSecret: false }))
 const tokenDropped = computed(() => !!server.value?.tokenSet && !secretsKept.value.token)
 const clientSecretDropped = computed(() => !!server.value?.clientSecretSet && !secretsKept.value.clientSecret)
+const accessHint = computed(() => {
+  const key = server.value ? mcpAccessHint(server.value.status, form.value.shared, fullAccess.value) : null
+  return key ? t(key) : null
+})
 
 // --- Watchers ---
 // the values count as unchanged once they are loaded
@@ -216,6 +230,15 @@ async function load() {
     loaded.value = true
   } catch (err) {
     loadError.value = await mcpErrorMessage(err)
+  }
+}
+
+async function loadFullAccess() {
+  try {
+    fullAccess.value = await getFullAccess()
+  } catch (err) {
+    fullAccess.value = null
+    console.error('Failed to load the assistant access:', err)
   }
 }
 

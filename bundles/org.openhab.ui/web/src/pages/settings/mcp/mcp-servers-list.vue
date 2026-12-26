@@ -27,6 +27,12 @@
               {{ t(`mcp.status.${server.status}`) }}
             </f7-badge>
           </template>
+          <f7-block-footer v-if="accessHint(server)" class="padding-horizontal">
+            {{ accessHint(server) }}
+            <f7-link :href="ASSISTANT_ACCESS_PATH">
+              {{ t('mcp.access.link') }}
+            </f7-link>
+          </f7-block-footer>
           <f7-list media-list>
             <f7-list-item
               :link="`/settings/mcp-servers/${server.id}`"
@@ -80,6 +86,7 @@ import { useI18n } from 'vue-i18n'
 import EmptyStatePlaceholder from '@/components/empty-state-placeholder.vue'
 import { showAlertDialog, showConfirmDialog, showToast } from '@/js/dialog-promises'
 import { loadLocaleMessages } from '@/js/i18n'
+import { ASSISTANT_ACCESS_PATH, getFullAccess } from '@/js/openhab/assistant-access'
 import {
   MCP_LOGIN_CHANNEL,
   type McpLoginMessage,
@@ -89,6 +96,7 @@ import {
   deleteMcpServer,
   getMcpServers,
   logOutOfMcpServer,
+  mcpAccessHint,
   mcpErrorMessage,
   mcpServerUpdate,
   openMcpLogin,
@@ -112,6 +120,8 @@ const ready = ref<boolean>(false)
 const loadError = ref<string | null>(null)
 const servers = ref<McpServer[]>([])
 const busy = ref<string | null>(null)
+// null while it is not known
+const fullAccess = ref<boolean | null>(null)
 
 let loading = false
 let reloadWhenLoaded = false
@@ -136,6 +146,7 @@ onUnmounted(() => {
 // --- Methods ---
 function onPageAfterIn() {
   void load()
+  void loadFullAccess()
   stopPolling()
   pollTimer = setInterval(() => void load(), POLL_INTERVAL_MS)
 }
@@ -173,6 +184,15 @@ async function load() {
   }
 }
 
+async function loadFullAccess() {
+  try {
+    fullAccess.value = await getFullAccess()
+  } catch (err) {
+    fullAccess.value = null
+    console.error('Failed to load the assistant access:', err)
+  }
+}
+
 function onLoginFinished(message: McpLoginMessage) {
   void load()
   if (message?.ok && message.serverId) void showToast(t('mcp.servers.loggedIn', { id: escapeHtml(message.serverId) }))
@@ -199,6 +219,11 @@ function details(server: McpServer): string {
   if (server.shared) parts.push(t('mcp.servers.shared'))
   if (server.alwaysConfirm) parts.push(t('mcp.servers.alwaysConfirm'))
   return parts.join(' · ')
+}
+
+function accessHint(server: McpServer): string | null {
+  const key = mcpAccessHint(server.status, server.shared, fullAccess.value)
+  return key ? t(key) : null
 }
 
 async function run(server: McpServer, action: () => Promise<unknown>) {

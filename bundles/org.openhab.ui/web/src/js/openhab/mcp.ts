@@ -198,6 +198,21 @@ export function canLogIn(server: McpServer): boolean {
   return server.status === 'LOGIN_REQUIRED' || server.status === 'ERROR' || (server.status === 'CONNECTED' && server.loggedIn)
 }
 
+/**
+ * Returns the key of the text that says who can use the tools of a server, or null if there is nothing to say.
+ * The tools of a connected server that is not shared are only offered to administrators while full access is on.
+ *
+ * @param fullAccess whether full access for administrators is on, or null if that could not be read
+ */
+export function mcpAccessHint(
+  status: McpServerStatus,
+  shared: boolean,
+  fullAccess: boolean | null
+): 'mcp.access.adminsOnly' | 'mcp.access.nobody' | null {
+  if (status !== 'CONNECTED' || shared) return null
+  return fullAccess === false ? 'mcp.access.nobody' : 'mcp.access.adminsOnly'
+}
+
 export function isValidMcpServerId(id: string): boolean {
   return new RegExp(`^(?:${MCP_SERVER_ID_PATTERN})$`).test(id)
 }

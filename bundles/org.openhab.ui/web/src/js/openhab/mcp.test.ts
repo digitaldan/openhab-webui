@@ -12,6 +12,7 @@ import {
   isMcpOAuthCallbackPage,
   isReservedMcpServerId,
   isValidMcpServerId,
+  mcpAccessHint,
   mcpErrorMessage,
   mcpOAuthCallbackParams,
   mcpOAuthCallbackUrl,
@@ -162,6 +163,28 @@ describe('canLogIn', () => {
     expect(canLogIn({ ...server, status: 'CONNECTED', loggedIn: false })).toBe(false)
     expect(canLogIn({ ...server, status: 'CONNECTING' })).toBe(false)
     expect(canLogIn({ ...server, status: 'DISABLED' })).toBe(false)
+  })
+})
+
+describe('mcpAccessHint', () => {
+  it('says that only administrators with full access use a connected server that is not shared', () => {
+    expect(mcpAccessHint('CONNECTED', false, true)).toBe('mcp.access.adminsOnly')
+  })
+
+  it('says that nobody can use such a server while full access is off', () => {
+    expect(mcpAccessHint('CONNECTED', false, false)).toBe('mcp.access.nobody')
+  })
+
+  it('does not claim that nobody can use it if full access could not be read', () => {
+    expect(mcpAccessHint('CONNECTED', false, null)).toBe('mcp.access.adminsOnly')
+  })
+
+  it('says nothing about a shared server or one that is not connected', () => {
+    expect(mcpAccessHint('CONNECTED', true, false)).toBeNull()
+    expect(mcpAccessHint('DISABLED', false, false)).toBeNull()
+    expect(mcpAccessHint('CONNECTING', false, false)).toBeNull()
+    expect(mcpAccessHint('LOGIN_REQUIRED', false, false)).toBeNull()
+    expect(mcpAccessHint('ERROR', false, false)).toBeNull()
   })
 })
 
