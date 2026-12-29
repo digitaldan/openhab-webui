@@ -123,8 +123,10 @@
           </f7-list>
         </group-box>
 
+        <f7-block-footer v-if="dirty && server && canLogIn(server)" class="save-first padding-horizontal">
+          {{ t('mcp.edit.saveBeforeLogin') }}
+        </f7-block-footer>
         <f7-list v-if="!createMode">
-          <!-- a login uses the stored settings, so changes have to be saved first -->
           <f7-list-button v-if="server && canLogIn(server)" :class="{ disabled: dirty }" :title="t('mcp.servers.logIn')" @click="logIn()" />
           <f7-list-button v-if="server?.loggedIn" :title="t('mcp.servers.logOut')" @click="logOut()" />
           <f7-list-button color="red" :title="t('dialogs.delete')" @click="remove()" />
@@ -148,6 +150,7 @@ import { useI18n } from 'vue-i18n'
 import { onKeyStroke } from '@vueuse/core'
 
 import { showAlertDialog, showConfirmDialog, showToast } from '@/js/dialog-promises'
+import { ApiError } from '@/js/hey-api'
 import { loadLocaleMessages } from '@/js/i18n'
 import { AI_TOOLS_PATH, accessValues } from '@/js/openhab/assistant-access'
 import {
@@ -200,6 +203,7 @@ const server = ref<McpServer | null>(null)
 const advancedOpened = ref<boolean>(false)
 const loadError = ref<string | null>(null)
 let saving = false
+let statusUpdates = 0
 let pollTimer: ReturnType<typeof setInterval> | null = null
 let stopLoginListener: (() => void) | null = null
 
@@ -235,7 +239,7 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
-  if (pollTimer) clearInterval(pollTimer)
+  stopPolling()
   stopLoginListener?.()
 })
 
@@ -307,11 +311,20 @@ async function save() {
 /** Updates what is shown about the connection. The form keeps what the user entered. */
 async function refreshStatus() {
   if (!server.value || !props.serverId) return
+  const update = ++statusUpdates
   try {
-    showStatus(await getMcpServer(props.serverId))
+    const latest = await getMcpServer(props.serverId)
+    if (update === statusUpdates) showStatus(latest)
   } catch (err) {
+    // the server was deleted meanwhile
+    if (err instanceof ApiError && err.response.status === 404) stopPolling()
     console.error('Failed to load the status of the MCP server:', err)
   }
+}
+
+function stopPolling() {
+  if (pollTimer) clearInterval(pollTimer)
+  pollTimer = null
 }
 
 function showStatus(latest: McpServer) {
@@ -333,7 +346,10 @@ async function logIn() {
 async function logOut() {
   if (!props.serverId) return
   try {
-    showStatus(await logOutOfMcpServer(props.serverId))
+    const latest = await logOutOfMcpServer(props.serverId)
+    // a status that was requested before the logout is out of date
+    statusUpdates++
+    showStatus(latest)
     void showToast(t('mcp.servers.loggedOut', { id: escapeHtml(props.serverId) }))
   } catch (err) {
     await showAlertDialog(escapeHtml(await mcpErrorMessage(err)), t('mcp.servers.actionFailed'))

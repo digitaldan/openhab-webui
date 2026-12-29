@@ -307,22 +307,6 @@ export function toMcpServerUpdate(form: McpServerForm, server?: McpServer | null
   }
 }
 
-/**
- * Returns the update that keeps a server as it is, apart from the given changes. The URL and client id are sent
- * unchanged, as changing them logs the server out. The access is left out, which keeps the stored one.
- */
-export function mcpServerUpdate(server: McpServer, changes: Partial<Pick<McpServerUpdate, 'enabled'>> = {}): McpServerUpdate {
-  return {
-    url: server.url,
-    enabled: server.enabled,
-    alwaysConfirm: server.alwaysConfirm,
-    clientId: server.clientId ?? null,
-    token: null,
-    clientSecret: null,
-    ...changes
-  }
-}
-
 /** Returns the message of openHAB's JSON error body if there is one, else a generic message for the error. */
 export async function mcpErrorMessage(err: unknown): Promise<string> {
   if (err instanceof ApiError) {

@@ -22,7 +22,10 @@ vi.mock('framework7-vue', async (importOriginal) => ({
 
 const slot = { template: '<div><slot /></div>' }
 const stubs = {
-  'f7-page': { template: '<div class="page" @click.self="$emit(\'page:afterin\')"><slot /><slot name="fixed" /></div>' },
+  'f7-page': {
+    template:
+      '<div class="page" @click.self="$emit(\'page:afterin\')" @dblclick.self="$emit(\'page:beforeout\')"><slot /><slot name="fixed" /></div>'
+  },
   'f7-navbar': slot,
   'f7-block': slot,
   'f7-block-footer': slot,
@@ -67,6 +70,7 @@ let kitchenUser: string | undefined
 let groups: ReturnType<typeof toolGroup>[]
 let rules: Record<string, { editable: boolean; triggers: { id: string; type: string; configuration: object }[]; name?: string }>
 let failure: Error | undefined
+let loadFailure: Error | undefined
 let servers: object[] | Error | undefined
 const navigate = vi.fn()
 
@@ -100,6 +104,7 @@ beforeEach(async () => {
   requests = []
   kitchenUser = 'boss'
   failure = undefined
+  loadFailure = undefined
   servers = undefined
   navigate.mockClear()
   groups = [
@@ -152,6 +157,7 @@ beforeEach(async () => {
       if (failure) throw failure
       return requests.push(options)
     }
+    if (loadFailure) throw loadFailure
     if (options.url === '/tools/groups') return structuredClone(groups)
     if (options.url === '/mcp/servers') {
       if (servers instanceof Error) throw servers
@@ -401,21 +407,47 @@ describe('assistant-access', () => {
       expect(select('items').element.value).toBe('EVERYONE')
     })
 
-    it('loads the tools of a server again once it is connected', async () => {
-      vi.useFakeTimers()
-      try {
-        servers = [server('search', 'CONNECTING')]
-        wrapper.unmount()
-        await showPage()
+    describe('while the page is shown', () => {
+      const poll = async () => vi.advanceTimersByTimeAsync(5000)
+
+      beforeEach(async () => {
+        vi.useFakeTimers()
+        await reopen([server('search', 'CONNECTING')])
+      })
+
+      afterEach(() => vi.useRealTimers())
+
+      it('loads the tools of a server again once it is connected, and leaves the selects alone', async () => {
+        const before = select('items').element
+        const ruleRequests = vi.mocked(client.get).mock.calls.length
         servers = [server('search', 'CONNECTED')]
         groups.find((group) => group.uid === 'mcp.search')!.tools = [tool('find')] as never
-        await vi.advanceTimersByTimeAsync(5000)
-        await flushPromises()
+        await poll()
         expect(rows()[0]!.text()).toContain('Connected')
         expect(rows()[0]!.text()).toContain('Show tools (1)')
-      } finally {
-        vi.useRealTimers()
-      }
+        // a new element would close a select that is open
+        expect(select('items').element).toBe(before)
+        expect(vi.mocked(client.get).mock.calls).toHaveLength(ruleRequests)
+      })
+
+      it('stops when another page is opened', async () => {
+        await wrapper.get('.page').trigger('dblclick')
+        servers = [server('search', 'CONNECTED')]
+        await poll()
+        expect(rows()[0]!.text()).toContain('Connecting')
+      })
+
+      it('tries again after an error', async () => {
+        loadFailure = new Error('Restarting')
+        await choose('items', 'USERS')
+        expect(wrapper.text()).toContain('Could not load the settings: Restarting')
+        await poll()
+        expect(wrapper.find('section').exists()).toBe(false)
+        loadFailure = undefined
+        await poll()
+        expect(wrapper.text()).not.toContain('Restarting')
+        expect(select('items').exists()).toBe(true)
+      })
     })
   })
 
@@ -448,6 +480,42 @@ describe('assistant-access', () => {
       await choose('Router', 'ADMINISTRATORS')
       expect(confirm.mock.calls[0]![0]).toContain('the actions of this Thing')
       expect(confirm.mock.calls[0]![0]).toContain('Kitchen &lt;b&gt;')
+    })
+
+    it('names the actions that stay open to more users than their Thing', async () => {
+      const router = groups.find((group) => group.label === 'Router')!
+      router.tools = [thingTool('<b>', 'EVERYONE'), thingTool('restart', 'ADMINISTRATORS'), thingTool('reboot')] as never
+      await wrapper.get('.show-things').trigger('click')
+      await wrapper.get('.page').trigger('click')
+      await flushPromises()
+      await choose('Router', 'ADMINISTRATORS')
+      expect(confirm.mock.calls[0]![0]).toContain('wider setting of their own, which stays: Tool &lt;b&gt; (Everyone)')
+      expect(confirm.mock.calls[0]![0]).not.toContain('restart (')
+
+      router.access = 'EVERYONE'
+      await wrapper.get('.page').trigger('click')
+      await flushPromises()
+      confirm.mockClear()
+      await choose('Router', 'USERS')
+      expect(confirm.mock.calls[0]![0]).toContain('Tool &lt;b&gt; (Everyone)')
+      confirm.mockClear()
+      await choose('Router', 'OFF')
+      expect(confirm).not.toHaveBeenCalled()
+    })
+
+    it('asks before an action gets a wider access, but not before a narrower one', async () => {
+      await toggleTools('Phone')
+      await choose('Tool send', 'ADMINISTRATORS')
+      expect(confirm).not.toHaveBeenCalled()
+      answer.confirm = false
+      await choose('Tool send', 'EVERYONE')
+      expect(confirm).toHaveBeenCalledOnce()
+      expect(confirm.mock.calls[0]![1]).toBe('Tool send: Everyone')
+      expect(select('Tool send').element.value).toBe('')
+      // the default is wider than its own access
+      await choose('Tool delete', '')
+      expect(confirm).toHaveBeenCalledTimes(2)
+      expect(requests).toHaveLength(1)
     })
 
     it('sets and removes the access of an action', async () => {

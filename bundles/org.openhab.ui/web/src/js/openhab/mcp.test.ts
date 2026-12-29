@@ -18,7 +18,6 @@ import {
   mcpOAuthCallbackParams,
   mcpOAuthCallbackUrl,
   mcpServerForm,
-  mcpServerUpdate,
   openMcpLogin,
   secretUpdate,
   storedSecretsKept,
@@ -276,27 +275,8 @@ describe('update payloads', () => {
     expect(toMcpServerUpdate(mcpServerForm())).toMatchObject({ access: 'ADMINISTRATORS' })
   })
 
-  it('changes a flag of a server without touching its URL, client id, access or secrets', () => {
-    expect(mcpServerUpdate(server, { enabled: false })).toEqual({
-      url: 'https://mcp.notion.com/mcp',
-      enabled: false,
-      alwaysConfirm: false,
-      clientId: 'my-client',
-      token: null,
-      clientSecret: null
-    })
-  })
-
   it('copes with the fields core leaves out when they are null', () => {
     expect(mcpServerForm(serverWithoutNulls).clientId).toBe('')
-    expect(mcpServerUpdate(serverWithoutNulls, { enabled: true })).toEqual({
-      url: 'http://127.0.0.1:3000/mcp',
-      enabled: true,
-      alwaysConfirm: true,
-      clientId: null,
-      token: null,
-      clientSecret: null
-    })
   })
 })
 

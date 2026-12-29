@@ -50,6 +50,7 @@
   "mcp.edit.tokenDroppedInfo": "The stored token will be removed because the address of the server changed. Enter it again if the server still needs it.",
   "mcp.edit.clientSecretDroppedInfo": "The stored secret will be removed because the address of the server or the client ID changed. Enter it again if the client has one.",
   "mcp.edit.secretNotSet": "Not set",
+  "mcp.edit.saveBeforeLogin": "Save your changes before you log in.",
   "mcp.edit.saved": "MCP server {id} saved",
   "mcp.edit.saveFailed": "The MCP server could not be saved",
   "mcp.edit.loadFailed": "Could not load the MCP server: {message}",

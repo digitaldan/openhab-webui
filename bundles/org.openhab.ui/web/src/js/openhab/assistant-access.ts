@@ -165,6 +165,11 @@ export function accessQuestion(group: ToolGroup, access: ToolAccess) {
   return uid ? (`access.confirm.${uid}` as const) : null
 }
 
+/** Whether a tool is open to more users than the given access allows, as it has a wider access of its own. */
+export function hasWiderAccess(tool: GroupTool, access: ToolAccess): boolean {
+  return !!tool.access && TOOL_ACCESS_VALUES.indexOf(tool.access) > TOOL_ACCESS_VALUES.indexOf(access)
+}
+
 /** Returns the UID of the rule that provides a tool, or null if the tool is not a rule. */
 export function toolRuleUID(tool: GroupTool): string | null {
   return tool.uid.startsWith(RULE_TOOL_PREFIX) ? tool.uid.slice(RULE_TOOL_PREFIX.length) : null

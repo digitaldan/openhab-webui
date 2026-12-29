@@ -117,6 +117,57 @@ describe('mcp-server-edit', () => {
     expect(access().element.value).toBe('USERS')
   })
 
+  it('ignores a status that was requested before the logout', async () => {
+    vi.useFakeTimers()
+    try {
+      const stored = { ...server, tokenSet: false, loggedIn: true }
+      const request = vi.spyOn(client, 'request').mockResolvedValue(stored as never)
+      await mountPage({ serverId: 'notion' })
+      let answerPoll: (value: never) => void = () => {}
+      request.mockImplementationOnce((async () => new Promise((resolve) => (answerPoll = resolve))) as never)
+      await vi.advanceTimersByTimeAsync(5000)
+      request.mockResolvedValue({ ...stored, loggedIn: false, status: 'LOGIN_REQUIRED' } as never)
+      await wrapper.findAll('button.action')[1]!.trigger('click')
+      await flushPromises()
+      answerPoll(stored as never)
+      await flushPromises()
+      expect(wrapper.get('.badge').text()).toBe('Login required')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('updates the status until the server is deleted', async () => {
+    vi.useFakeTimers()
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      const request = vi.spyOn(client, 'request').mockResolvedValue(server as never)
+      await mountPage({ serverId: 'notion' })
+      request.mockResolvedValue({ ...server, status: 'ERROR' } as never)
+      await vi.advanceTimersByTimeAsync(5000)
+      expect(wrapper.get('.badge').text()).toBe('Error')
+      request.mockRejectedValue(new ApiError('Not found', new Response('', { status: 404 })))
+      await vi.advanceTimersByTimeAsync(5000)
+      const calls = request.mock.calls.length
+      await vi.advanceTimersByTimeAsync(10000)
+      expect(request.mock.calls).toHaveLength(calls)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('says that changes have to be saved before a login', async () => {
+    vi.spyOn(client, 'request').mockResolvedValue({ ...server, tokenSet: false, status: 'LOGIN_REQUIRED' } as never)
+    await mountPage({ serverId: 'notion' })
+    expect(wrapper.find('.save-first').exists()).toBe(false)
+    await field('URL').setValue('https://example.com/mcp')
+    await flushPromises()
+    expect(wrapper.get('.save-first').text()).toContain('Save your changes')
+    const open = vi.spyOn(window, 'open')
+    await wrapper.findAll('button.action')[0]!.trigger('click')
+    expect(open).not.toHaveBeenCalled()
+  })
+
   it('offers no login for a server with a fixed token or a new one', async () => {
     vi.spyOn(client, 'request').mockResolvedValue(server as never)
     await mountPage({ serverId: 'notion' })

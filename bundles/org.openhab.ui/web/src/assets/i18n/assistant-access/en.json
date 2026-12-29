@@ -27,6 +27,8 @@
   "access.confirm.sources": "Anyone these microphones can hear can then do it too: {sources}",
   "access.confirm.unshared-items": "Assistants can then read and control all Items, also those that are not shared.",
   "access.confirm.thing-actions": "Assistants can then run the actions of this Thing, for example to send a message or to restart a device.",
+  "access.confirm.thing-action": "Assistants can then run this action. Chat and voice always ask before they run it, but MCP clients can run it without asking.",
+  "access.confirm.widerTools": "These have a wider setting of their own, which stays: {tools}",
   "access.confirm.rest-api": "MCP clients can then do everything in the REST API that their user can. This includes all Items, also those that are not shared. For an administrator, it includes scripts and the settings on this page.",
   "access.sources.title": "Microphones",
   "access.sources.description": "What is said to a microphone is done as the user you choose. Microphones of devices that are logged in use that login and are not listed.",

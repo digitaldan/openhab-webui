@@ -72,7 +72,7 @@
                             :aria-label="tool.label"
                             :value="tool.access ?? ''"
                             :disabled="busy"
-                            @change="changeTool(tool, $event)">
+                            @change="changeTool(group, tool, $event)">
                             <option value="">
                               {{ defaultAccess(group) }}
                             </option>
@@ -194,6 +194,7 @@ import {
   canSetRuleAccess,
   getAudioSourceUsers,
   getToolGroups,
+  hasWiderAccess,
   isThingGroup,
   setAudioSourceUser,
   setRuleAccess,
@@ -232,8 +233,8 @@ const opened = ref<Set<string>>(new Set([RULE_GROUP]))
 // whether all Things are shown, and the UIDs of the groups of those that are shown anyway
 const allThings = ref<boolean>(false)
 const usedThings = ref<Set<string>>(new Set())
-// UIDs of the rules whose access can be changed
-const editableRules = ref<Set<string>>(new Set())
+// whether the access of a rule can be changed, by the UID of its tool
+const editableRules = ref<Map<string, boolean>>(new Map())
 const audio = ref<AudioSourceUsers>({ sources: [], users: [] })
 // Framework7 inputs keep what was clicked, so they are created again to show the stored values after a cancel
 const revision = ref<number>(0)
@@ -264,6 +265,8 @@ onUnmounted(() => {
 
 // --- Methods ---
 function onPageAfterIn() {
+  // the rules may have been edited on another page
+  editableRules.value.clear()
   void load()
   stopPolling()
   pollTimer = setInterval(() => void refreshServers(), POLL_INTERVAL_MS)
@@ -281,7 +284,9 @@ async function loadServers(): Promise<McpServer[] | null> {
 
 /** Loads everything again if a server changed, as its tools may have changed too. */
 async function refreshServers() {
-  if (busy.value || !ready.value) return
+  if (busy.value) return
+  if (loadError.value) return load()
+  if (!ready.value) return
   const latest = await loadServers().catch(() => null)
   if (latest && !busy.value && JSON.stringify(latest) !== JSON.stringify(servers.value)) await load()
 }
@@ -314,7 +319,6 @@ async function load() {
     // what was loaded before may no longer be true
     ready.value = false
   }
-  revision.value++
 }
 
 async function loadEditableRules(shown: ToolGroup[]) {
@@ -322,11 +326,9 @@ async function loadEditableRules(shown: ToolGroup[]) {
   await Promise.all(
     tools.map(async (tool) => {
       const ruleUID = toolRuleUID(tool)
-      if (ruleUID === null) return
+      if (ruleUID === null || editableRules.value.has(tool.uid)) return
       // a rule that cannot be read cannot be changed either
-      const editable = await canSetRuleAccess(ruleUID).catch(() => false)
-      if (editable) editableRules.value.add(tool.uid)
-      else editableRules.value.delete(tool.uid)
+      editableRules.value.set(tool.uid, await canSetRuleAccess(ruleUID).catch(() => false))
     })
   )
 }
@@ -362,7 +364,7 @@ async function logIn(server: McpServer) {
 }
 
 function isEditable(tool: GroupTool): boolean {
-  return !!tool.accessEditable || editableRules.value.has(tool.uid)
+  return !!tool.accessEditable || editableRules.value.get(tool.uid) === true
 }
 
 function defaultAccess(group: ToolGroup): string {
@@ -386,8 +388,20 @@ async function save(confirmed: (() => Promise<boolean>) | null, action: () => Pr
     await showAlertDialog(escapeHtml(await mcpErrorMessage(err)), t('access.saveFailed'))
   } finally {
     await load()
+    revision.value++
     busy.value = false
   }
+}
+
+async function confirmAccess(label: string, access: ToolAccess, parts: string[], wasOff: boolean): Promise<boolean> {
+  // administrators, and so their microphones, already had any other access
+  if (wasOff) {
+    // another administrator may have assigned a user since the page was opened
+    const sources = adminSources(await getAudioSourceUsers()).map((source) => escapeHtml(source.label))
+    if (sources.length) parts.push(t('access.confirm.sources', { sources: sources.join(', ') }))
+  }
+  const title = t('access.confirm.title', { group: escapeHtml(label), access: t(`access.value.${access}`) })
+  return showConfirmDialog(parts.join('<br><br>'), title)
 }
 
 function changeGroup(group: ToolGroup, event: Event) {
@@ -395,29 +409,38 @@ function changeGroup(group: ToolGroup, event: Event) {
   void save(
     async () => {
       const question = accessQuestion(group, access)
-      if (!question) return true
-      const parts = [t(question)]
-      if (group.administratorsOnly) parts.push(escapeHtml(group.description))
-      // administrators, and so their microphones, already had any other access
-      if (group.access === 'OFF') {
-        // another administrator may have assigned a user since the page was opened
-        const sources = adminSources(await getAudioSourceUsers()).map((source) => escapeHtml(source.label))
-        if (sources.length) parts.push(t('access.confirm.sources', { sources: sources.join(', ') }))
+      const parts = question ? [t(question)] : []
+      if (question && group.administratorsOnly) parts.push(escapeHtml(group.description))
+      // the actions of a Thing are not shown at first
+      if (isThingGroup(group) && access !== 'OFF') {
+        const tools = group.tools.filter((tool) => hasWiderAccess(tool, access))
+        const names = tools.map((tool) => `${escapeHtml(tool.label)} (${t(`access.value.${tool.access!}`)})`)
+        if (names.length) parts.push(t('access.confirm.widerTools', { tools: names.join(', ') }))
       }
-      const title = t('access.confirm.title', { group: escapeHtml(group.label), access: t(`access.value.${access}`) })
-      return showConfirmDialog(parts.join('<br><br>'), title)
+      return !parts.length || confirmAccess(group.label, access, parts, group.access === 'OFF')
     },
     async () => setToolGroupAccess(group.uid, access)
   )
 }
 
-function changeTool(tool: GroupTool, event: Event) {
+function changeTool(group: ToolGroup, tool: GroupTool, event: Event) {
   const access = (event.target as HTMLSelectElement).value as ToolAccess | ''
   const ruleUID = toolRuleUID(tool)
-  void save(null, async () => {
-    if (tool.accessEditable) await setToolAccess(tool.uid, access || null)
-    else if (ruleUID !== null && !(await setRuleAccess(ruleUID, access || null))) throw new Error(t('access.rules.notEditable'))
-  })
+  void save(
+    async () => {
+      const oldAccess = tool.access ?? group.access
+      const newAccess = access || group.access
+      if (!isThingGroup(group) || !hasWiderAccess({ ...tool, access: newAccess }, oldAccess)) return true
+      return confirmAccess(tool.label, newAccess, [t('access.confirm.thing-action')], oldAccess === 'OFF')
+    },
+    async () => {
+      if (tool.accessEditable) await setToolAccess(tool.uid, access || null)
+      else if (ruleUID !== null) {
+        editableRules.value.delete(tool.uid)
+        if (!(await setRuleAccess(ruleUID, access || null))) throw new Error(t('access.rules.notEditable'))
+      }
+    }
+  )
 }
 
 function changeUser(source: AudioSourceUser, name: string) {
