@@ -5,9 +5,10 @@
  */
 import { type Trigger, getRuleById, updateRule } from '@/api'
 import { client } from '@/api/client.gen'
+import type { McpServer } from '@/js/openhab/mcp'
 
 /** The route of the page that changes the access. */
-export const ASSISTANT_ACCESS_PATH = '/settings/assistant-access'
+export const AI_TOOLS_PATH = '/settings/ai-tools/'
 
 /** Who may use a group of tools, from the narrowest access to the widest. */
 export const TOOL_ACCESS_VALUES = ['OFF', 'ADMINISTRATORS', 'USERS', 'EVERYONE'] as const
@@ -42,8 +43,9 @@ export interface ToolGroup {
 /** The group of the rules that can be used as a tool. */
 export const RULE_GROUP = 'rule-tools'
 const THING_GROUP_PREFIX = 'thing-actions.'
+const MCP_SERVER_GROUP_PREFIX = 'mcp.'
 const RULE_TOOL_PREFIX = 'rule:'
-const RULE_TOOL_TRIGGER = 'core.ToolCallTrigger'
+export const RULE_TOOL_TRIGGER = 'core.ToolCallTrigger'
 
 /** Groups that let others do more than most administrators expect, so the page asks before more users get access. */
 const ASK_BEFORE_WIDER_ACCESS = ['unshared-items', 'rest-api'] as const
@@ -105,27 +107,48 @@ export function isThingGroup(group: ToolGroup): boolean {
   return group.uid.startsWith(THING_GROUP_PREFIX)
 }
 
-export interface ToolGroupSection {
-  title: string | null
-  things: boolean
-  groups: ToolGroup[]
+/** A line of a box. An MCP server that was just added may not have a group yet. */
+export interface ToolGroupRow {
+  key: string
+  group?: ToolGroup
+  server?: McpServer
 }
 
-/** Returns the boxes to show: the general groups, the rules, the ones of add-ons, and the Things, as there can be many. */
-export function toolGroupSections(groups: ToolGroup[]): ToolGroupSection[] {
+export interface ToolGroupSection {
+  kind: 'core' | 'rules' | 'servers' | 'addon' | 'things'
+  title: string | null
+  rows: ToolGroupRow[]
+}
+
+const SECTION_ORDER: ToolGroupSection['kind'][] = ['core', 'rules', 'servers', 'addon', 'things']
+
+function sectionKind(group: ToolGroup): ToolGroupSection['kind'] {
+  if (group.uid === RULE_GROUP) return 'rules'
+  if (isThingGroup(group)) return 'things'
+  return group.section ? 'addon' : 'core'
+}
+
+/**
+ * Returns the boxes to show.
+ *
+ * @param servers the MCP servers, which have a box even if there are none yet, or null if openHAB cannot connect to any
+ */
+export function toolGroupSections(groups: ToolGroup[], servers: McpServer[] | null): ToolGroupSection[] {
+  const serverGroups = new Map((servers ?? []).map((server) => [MCP_SERVER_GROUP_PREFIX + server.id, server]))
   const sections = new Map<string | null, ToolGroupSection>()
   for (const group of groups) {
+    if (serverGroups.has(group.uid)) continue
     const title = group.section ?? null
-    const section = sections.get(title) ?? { title, things: isThingGroup(group), groups: [] }
-    section.groups.push(group)
+    const section = sections.get(title) ?? { kind: sectionKind(group), title, rows: [] }
+    section.rows.push({ key: group.uid, group })
     sections.set(title, section)
   }
-  const position = (section: ToolGroupSection) => {
-    if (section.title === null) return 0
-    if (section.groups[0].uid === RULE_GROUP) return 1
-    return section.things ? 3 : 2
+  const result = [...sections.values()]
+  if (servers) {
+    const rows = [...serverGroups].map(([key, server]) => ({ key, server, group: groups.find((group) => group.uid === key) }))
+    result.push({ kind: 'servers', title: null, rows })
   }
-  return [...sections.values()].sort((a, b) => position(a) - position(b))
+  return result.sort((a, b) => SECTION_ORDER.indexOf(a.kind) - SECTION_ORDER.indexOf(b.kind))
 }
 
 /** Returns the values that can be chosen for a group, in the order they are offered. */

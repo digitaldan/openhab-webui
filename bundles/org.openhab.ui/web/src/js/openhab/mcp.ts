@@ -53,7 +53,7 @@ export interface McpOAuthCallback {
   errorDescription: string | null
 }
 
-/** What the callback page tells the MCP servers page when a login has finished. */
+/** What the callback page tells the other pages when a login has finished. */
 export interface McpLoginMessage {
   ok: boolean
   serverId?: string
@@ -191,6 +191,29 @@ export function announceMcpLogin(message: McpLoginMessage): void {
   channel.close()
 }
 
+/** Calls the listener when a login has finished in another window. Returns a function that stops it. */
+export function onMcpLogin(listener: (message: McpLoginMessage) => void): () => void {
+  if (typeof BroadcastChannel === 'undefined') return () => {}
+  const channel = new BroadcastChannel(MCP_LOGIN_CHANNEL)
+  channel.onmessage = (event: MessageEvent<McpLoginMessage>) => listener(event.data)
+  return () => channel.close()
+}
+
+export function mcpStatusColor(status: McpServerStatus): string {
+  switch (status) {
+    case 'CONNECTED':
+      return 'green'
+    case 'CONNECTING':
+      return 'yellow'
+    case 'LOGIN_REQUIRED':
+      return 'orange'
+    case 'ERROR':
+      return 'red'
+    default:
+      return 'gray'
+  }
+}
+
 /**
  * Whether to offer a login. Core accepts one in any status unless a static token is set. It is offered on errors too,
  * as some servers answer a forgotten token with an error instead of asking for a login.
@@ -270,7 +293,7 @@ export function secretUpdate(input: string, remove: boolean): string | null {
  * Returns the update that saves the form.
  *
  * @param server the server as it was loaded, or nothing for a new one. An unchanged access is left out, as it may have
- *          been changed on the AI Tool Permissions page since.
+ *          been changed on the AI Tools page since.
  */
 export function toMcpServerUpdate(form: McpServerForm, server?: McpServer | null): McpServerUpdate {
   return {

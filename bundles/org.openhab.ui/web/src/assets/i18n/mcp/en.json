@@ -1,17 +1,11 @@
 {
-  "mcp.servers.title": "MCP Servers",
-  "mcp.servers.description": "openHAB can use the tools of the MCP servers it connects to.",
+  "mcp.servers.title": "MCP servers",
   "mcp.servers.loadFailed": "Could not load the MCP servers: {message}",
-  "mcp.servers.empty.title": "No MCP Servers",
-  "mcp.servers.empty.text": "Add an MCP server to let openHAB use its tools.",
-  "mcp.servers.toolCount": "No tools | 1 tool | {count} tools",
-  "mcp.servers.access": "Access: {access}",
-  "mcp.servers.alwaysConfirm": "Always confirm",
   "mcp.servers.logIn": "Log in",
   "mcp.servers.logOut": "Log out",
   "mcp.servers.loggedIn": "Logged in to {id}",
   "mcp.servers.loggedOut": "Logged out of {id}",
-  "mcp.servers.deleteTitle": "Delete MCP Server",
+  "mcp.servers.deleteTitle": "Delete MCP server",
   "mcp.servers.deleteConfirm": "Delete the MCP server {id}? Its stored tokens are deleted too.",
   "mcp.servers.deleted": "MCP server {id} deleted",
   "mcp.servers.actionFailed": "The action failed",
@@ -23,8 +17,8 @@
   "mcp.status.LOGIN_REQUIRED": "Login required",
   "mcp.status.ERROR": "Error",
   "mcp.access.nobody": "Nobody can use its tools, as its access is off.",
-  "mcp.access.link": "AI Tool Permissions",
-  "mcp.edit.addTitle": "Add MCP Server",
+  "mcp.edit.status": "Status",
+  "mcp.edit.addTitle": "Add MCP server",
   "mcp.edit.server": "Server",
   "mcp.edit.id": "ID",
   "mcp.edit.idPlaceholder": "A unique identifier, e.g. search",
@@ -63,5 +57,5 @@
   "mcp.callback.success": "Logged in to {id}. You can close this window.",
   "mcp.callback.failure": "The login failed: {message}",
   "mcp.callback.signIn": "The login failed because you are not signed in to openHAB as an administrator in this browser. Sign in and start the login again.",
-  "mcp.callback.noLogin": "There is no login to finish here. Start the login from the MCP Servers settings."
+  "mcp.callback.noLogin": "There is no login to finish here. Start the login from the AI Tools settings."
 }

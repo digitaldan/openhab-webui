@@ -78,7 +78,7 @@ describe('isMcpOAuthCallbackPage', () => {
   it('recognizes the callback page only', () => {
     expect(isMcpOAuthCallbackPage('/mcp/oauth/callback')).toBe(true)
     expect(isMcpOAuthCallbackPage('/')).toBe(false)
-    expect(isMcpOAuthCallbackPage('/settings/mcp-servers/')).toBe(false)
+    expect(isMcpOAuthCallbackPage('/settings/ai-tools/')).toBe(false)
   })
 })
 

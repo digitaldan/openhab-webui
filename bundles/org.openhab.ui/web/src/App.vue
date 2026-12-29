@@ -1075,7 +1075,7 @@ export default {
         title.unshift(navbarTitle())
       } else if (this.currentPath.mcp) {
         // The MCP login callback page has no navbar
-        title.unshift(this.$t('settings.mcp-servers.title'))
+        title.unshift(this.$t('settings.ai-tools.title'))
       } else {
         // Get the 3rd level path object
         // Example: '/settings/things/[uid]' -> {key: '[uid]', '[uid]': {$end: true}}
@@ -1108,10 +1108,8 @@ export default {
           currentSection = 'Persistence'
         } else if (this.currentPath.settings?.sitemaps) {
           currentSection = 'Sitemaps'
-        } else if (this.currentPath.settings?.['mcp-servers']) {
-          currentSection = this.$t('settings.mcp-servers.title')
-        } else if (this.currentPath.settings?.['assistant-access']) {
-          currentSection = this.$t('settings.assistant-access.title')
+        } else if (this.currentPath.settings?.['ai-tools']) {
+          currentSection = this.$t('settings.ai-tools.title')
         }
         title.unshift(currentSection)
       }

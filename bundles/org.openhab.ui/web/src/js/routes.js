@@ -43,7 +43,6 @@ const TransformationsEditPage = () => import('@/pages/settings/transformations/t
 const PersistenceSettingsPage = () => import('@/pages/settings/persistence/persistence-settings.vue')
 const PersistenceEditPage = () => import('@/pages/settings/persistence/persistence-edit.vue')
 
-const McpServersListPage = () => import('@/pages/settings/mcp/mcp-servers-list.vue')
 const McpServerEditPage = () => import('@/pages/settings/mcp/mcp-server-edit.vue')
 const AssistantAccessPage = () => import('@/pages/settings/assistant-access/assistant-access.vue')
 const McpOAuthCallbackPage = () => import('@/pages/mcp/mcp-oauth-callback.vue')
@@ -441,28 +440,23 @@ export default [
         ]
       },
       {
-        path: 'mcp-servers/',
+        path: 'ai-tools/',
         beforeEnter: [enforceAdminForRoute],
-        async: loadAsync(McpServersListPage),
+        async: loadAsync(AssistantAccessPage),
         routes: [
           {
-            path: 'add',
+            path: 'mcp-servers/add',
             beforeEnter: [enforceAdminForRoute],
             beforeLeave: [checkDirtyBeforeLeave],
             async: loadAsync(McpServerEditPage, { createMode: true })
           },
           {
-            path: ':serverId',
+            path: 'mcp-servers/:serverId',
             beforeEnter: [enforceAdminForRoute],
             beforeLeave: [checkDirtyBeforeLeave],
             async: loadAsync(McpServerEditPage)
           }
         ]
-      },
-      {
-        path: 'assistant-access',
-        beforeEnter: [enforceAdminForRoute],
-        async: loadAsync(AssistantAccessPage)
       },
       {
         path: 'rules/',

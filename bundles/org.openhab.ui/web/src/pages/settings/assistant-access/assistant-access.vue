@@ -1,5 +1,5 @@
 <template>
-  <f7-page class="assistant-access-page" @page:afterin="load">
+  <f7-page class="assistant-access-page" @page:afterin="onPageAfterIn" @page:beforeout="stopPolling">
     <f7-navbar>
       <oh-nav-content :title="t('access.title')" back-link="Settings" back-link-url="/settings/" :f7router />
     </f7-navbar>
@@ -18,19 +18,30 @@
         </f7-block-footer>
 
         <template v-if="ready">
-          <group-box v-for="section in sections" :key="section.title ?? ''" :title="section.title ?? t('access.groups.core')">
-            <f7-block-footer v-if="section.things" class="padding-horizontal">
+          <group-box v-for="section in sections" :key="section.kind + section.title" :title="sectionTitle(section)">
+            <f7-block-footer v-if="section.kind === 'servers' && serversError" class="padding-horizontal text-color-red">
+              {{ t('mcp.servers.loadFailed', { message: serversError }) }}
+            </f7-block-footer>
+            <f7-block-footer v-if="section.kind === 'things'" class="padding-horizontal">
               {{ t('access.things.description') }}
             </f7-block-footer>
             <f7-list>
-              <f7-list-item v-for="group in shownGroups(section)" :key="group.uid" :title="group.label">
+              <f7-list-item v-for="{ key, group, server } in shownRows(section)" :key="key" :title="server ? undefined : group?.label">
+                <template v-if="server" #title>
+                  <f7-link :href="`${AI_TOOLS_PATH}mcp-servers/${server.id}`">{{ server.id }}</f7-link>
+                  <f7-badge class="status" :color="mcpStatusColor(server.status)">{{ t(`mcp.status.${server.status}`) }}</f7-badge>
+                </template>
                 <template #footer>
-                  <div>{{ group.description }}</div>
-                  <f7-link v-if="group.tools.length" :aria-expanded="opened.has(group.uid)" @click="toggleTools(group)">
+                  <div v-if="server">{{ server.statusMessage }}</div>
+                  <div v-else>{{ group?.description }}</div>
+                  <f7-link v-if="server && server.status !== 'CONNECTED' && canLogIn(server)" class="log-in" @click="logIn(server)">
+                    {{ t('mcp.servers.logIn') }}
+                  </f7-link>
+                  <f7-link v-if="group?.tools.length" :aria-expanded="opened.has(group.uid)" @click="toggleTools(group)">
                     {{ opened.has(group.uid) ? t('access.tools.hide') : t('access.tools.show', { count: group.tools.length }) }}
                   </f7-link>
                 </template>
-                <template #after>
+                <template v-if="group" #after>
                   <div class="input input-dropdown">
                     <select
                       :key="revision"
@@ -44,7 +55,7 @@
                     </select>
                   </div>
                 </template>
-                <template v-if="opened.has(group.uid) && group.tools.length" #root-end>
+                <template v-if="group && opened.has(group.uid) && group.tools.length" #root-end>
                   <f7-block-footer v-if="group.toolAccess && group.access === 'OFF'" class="padding-horizontal">
                     {{ t('access.tools.off') }}
                   </f7-block-footer>
@@ -75,9 +86,15 @@
                   </f7-list>
                 </template>
               </f7-list-item>
-              <f7-list-item v-if="section.things && section.groups.some((group) => !usedThings.has(group.uid))">
+              <f7-list-item v-if="section.kind === 'servers'">
+                <f7-link :href="ADD_SERVER_PATH">{{ t('mcp.edit.addTitle') }}</f7-link>
+              </f7-list-item>
+              <f7-list-item v-if="section.kind === 'rules'">
+                <f7-link @click="addRule">{{ t('access.rules.add') }}</f7-link>
+              </f7-list-item>
+              <f7-list-item v-if="section.kind === 'things' && section.rows.some((row) => !usedThings.has(row.key))">
                 <f7-link class="show-things" :aria-expanded="allThings" @click="allThings = !allThings">
-                  {{ allThings ? t('access.things.showUsed') : t('access.things.showAll', { count: section.groups.length }) }}
+                  {{ allThings ? t('access.things.showUsed') : t('access.things.showAll', { count: section.rows.length }) }}
                 </f7-link>
               </f7-list-item>
             </f7-list>
@@ -113,6 +130,21 @@
         </template>
       </f7-col>
     </f7-block>
+
+    <template #fixed>
+      <f7-fab v-show="ready" position="right-bottom" color="theme-alt">
+        <f7-icon ios="f7:plus" md="material:add" aurora="f7:plus" />
+        <f7-icon ios="f7:xmark" md="material:close" aurora="f7:xmark" />
+        <f7-fab-buttons position="top">
+          <f7-fab-button v-if="servers" :label="t('mcp.edit.addTitle')" fab-close @click="f7router.navigate(ADD_SERVER_PATH)">
+            <f7-icon size="20" f7="hammer" />
+          </f7-fab-button>
+          <f7-fab-button :label="t('access.rules.add')" fab-close @click="addRule">
+            <f7-icon size="20" f7="wand_stars" />
+          </f7-fab-button>
+        </f7-fab-buttons>
+      </f7-fab>
+    </template>
   </f7-page>
 </template>
 
@@ -124,6 +156,9 @@
     white-space normal
   .item-footer .link
     margin-top 4px
+    margin-right 16px
+  .status
+    margin-left 8px
   .item-after .input:after
     display none
   .item-after select
@@ -135,11 +170,11 @@
 </style>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import type { Router } from 'framework7'
 import { useI18n } from 'vue-i18n'
 
-import { showAlertDialog, showConfirmDialog } from '@/js/dialog-promises'
+import { showAlertDialog, showConfirmDialog, showToast } from '@/js/dialog-promises'
 import { loadLocaleMessages } from '@/js/i18n'
 import {
   type AssignableUser,
@@ -148,8 +183,11 @@ import {
   type GroupTool,
   type ToolAccess,
   type ToolGroup,
+  type ToolGroupRow,
   type ToolGroupSection,
+  AI_TOOLS_PATH,
   RULE_GROUP,
+  RULE_TOOL_TRIGGER,
   accessQuestion,
   accessValues,
   adminSources,
@@ -164,16 +202,20 @@ import {
   toolGroupSections,
   toolRuleUID
 } from '@/js/openhab/assistant-access'
-import { mcpErrorMessage } from '@/js/openhab/mcp'
+import { type McpServer, canLogIn, getMcpServers, mcpErrorMessage, mcpStatusColor, onMcpLogin, openMcpLogin } from '@/js/openhab/mcp'
+import { useRuntimeStore } from '@/js/stores/useRuntimeStore'
 import { escapeHtml } from '@/pages/list-helpers'
 
 // --- Constants/Store/Types ---
 const API_SECURITY_PATH = '/settings/services/org.openhab.restauth'
+const ADD_SERVER_PATH = `${AI_TOOLS_PATH}mcp-servers/add`
+// The status of a server changes after it connects, so the servers are checked while the page is shown
+const POLL_INTERVAL_MS = 5000
 
 const { t, mergeLocaleMessage } = useI18n({ useScope: 'local' })
 
 // --- Defines ---
-defineProps<{
+const props = defineProps<{
   f7router: Router.Router
 }>()
 
@@ -182,6 +224,9 @@ const ready = ref<boolean>(false)
 const loadError = ref<string | null>(null)
 const busy = ref<boolean>(false)
 const groups = ref<ToolGroup[]>([])
+// null without the add-on that connects to MCP servers
+const servers = ref<McpServer[] | null>(null)
+const serversError = ref<string | null>(null)
 // UIDs of the groups whose tools are shown
 const opened = ref<Set<string>>(new Set([RULE_GROUP]))
 // whether all Things are shown, and the UIDs of the groups of those that are shown anyway
@@ -193,17 +238,69 @@ const audio = ref<AudioSourceUsers>({ sources: [], users: [] })
 // Framework7 inputs keep what was clicked, so they are created again to show the stored values after a cancel
 const revision = ref<number>(0)
 
+let loads = 0
+let pollTimer: ReturnType<typeof setInterval> | null = null
+let stopLoginListener: (() => void) | null = null
+
 // --- Computed ---
-const sections = computed(() => toolGroupSections(groups.value))
+const sections = computed(() => toolGroupSections(groups.value, servers.value))
 
 // --- Lifecycle hooks ---
-onMounted(() => void loadLocaleMessages('assistant-access', mergeLocaleMessage))
+onMounted(() => {
+  void loadLocaleMessages('assistant-access', mergeLocaleMessage)
+  void loadLocaleMessages('mcp', mergeLocaleMessage)
+  stopLoginListener = onMcpLogin((message) => {
+    // the page of a server also listens, and this one stays behind it
+    if (!pollTimer) return
+    void load()
+    if (message.ok && message.serverId) void showToast(t('mcp.servers.loggedIn', { id: escapeHtml(message.serverId) }))
+  })
+})
+
+onUnmounted(() => {
+  stopPolling()
+  stopLoginListener?.()
+})
 
 // --- Methods ---
+function onPageAfterIn() {
+  void load()
+  stopPolling()
+  pollTimer = setInterval(() => void refreshServers(), POLL_INTERVAL_MS)
+}
+
+function stopPolling() {
+  if (pollTimer) clearInterval(pollTimer)
+  pollTimer = null
+}
+
+async function loadServers(): Promise<McpServer[] | null> {
+  if (!useRuntimeStore().apiEndpoint('mcp')) return null
+  return (await getMcpServers()).sort((s1, s2) => s1.id.localeCompare(s2.id))
+}
+
+/** Loads everything again if a server changed, as its tools may have changed too. */
+async function refreshServers() {
+  if (busy.value || !ready.value) return
+  const latest = await loadServers().catch(() => null)
+  if (latest && !busy.value && JSON.stringify(latest) !== JSON.stringify(servers.value)) await load()
+}
+
 async function load() {
+  const run = ++loads
   try {
-    const [toolGroups, sources] = await Promise.all([getToolGroups(), getAudioSourceUsers()])
+    // the other settings are still useful if the servers cannot be loaded
+    let failure: string | null = null
+    const mcpServers = loadServers().catch(async (err) => {
+      failure = await mcpErrorMessage(err)
+      return []
+    })
+    const [toolGroups, sources, latest] = await Promise.all([getToolGroups(), getAudioSourceUsers(), mcpServers])
     await loadEditableRules(toolGroups.filter((group) => opened.value.has(group.uid)))
+    // a later load has newer values
+    if (run !== loads) return
+    servers.value = latest
+    serversError.value = failure
     // a Thing that was just turned off stays where it is
     for (const group of toolGroups) if (isThingGroup(group) && group.access !== 'OFF') usedThings.value.add(group.uid)
     groups.value = toolGroups
@@ -211,7 +308,9 @@ async function load() {
     loadError.value = null
     ready.value = true
   } catch (err) {
-    loadError.value = await mcpErrorMessage(err)
+    const message = await mcpErrorMessage(err)
+    if (run !== loads) return
+    loadError.value = message
     // what was loaded before may no longer be true
     ready.value = false
   }
@@ -238,8 +337,28 @@ function toggleTools(group: ToolGroup) {
   void loadEditableRules([group])
 }
 
-function shownGroups(section: ToolGroupSection): ToolGroup[] {
-  return section.things && !allThings.value ? section.groups.filter((group) => usedThings.value.has(group.uid)) : section.groups
+function sectionTitle(section: ToolGroupSection): string {
+  return section.kind === 'servers' ? t('mcp.servers.title') : (section.title ?? t('access.groups.core'))
+}
+
+function shownRows(section: ToolGroupSection): ToolGroupRow[] {
+  return section.kind === 'things' && !allThings.value ? section.rows.filter((row) => usedThings.value.has(row.key)) : section.rows
+}
+
+function addRule() {
+  const newTriggers = [{ id: '1', type: RULE_TOOL_TRIGGER, configuration: {} }]
+  props.f7router.navigate('/settings/rules/add', { props: { newTriggers } })
+}
+
+async function logIn(server: McpServer) {
+  // openMcpLogin opens the login window before it awaits anything, so the window still counts as opened by this click
+  try {
+    if (!(await openMcpLogin(server.id))) await showAlertDialog(t('mcp.login.popupBlocked'), t('mcp.login.failed'))
+  } catch (err) {
+    // the server may have been deleted meanwhile
+    void load()
+    await showAlertDialog(escapeHtml(await mcpErrorMessage(err)), t('mcp.login.failed'))
+  }
 }
 
 function isEditable(tool: GroupTool): boolean {

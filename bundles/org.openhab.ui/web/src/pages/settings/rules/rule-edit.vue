@@ -539,6 +539,8 @@ export default {
     ruleCopy: Object,
     stubMode: Boolean,
     schedule: Object,
+    // the triggers a new rule starts with
+    newTriggers: Array,
     f7router: Object,
     f7route: Object
   },
@@ -678,7 +680,7 @@ export default {
             newRule = {
               uid: f7.utils.id(),
               name: '',
-              triggers: [],
+              triggers: cloneDeep(this.newTriggers ?? []),
               actions: [],
               conditions: [],
               tags: this.schedule ? ['Schedule'] : [],

@@ -46,7 +46,8 @@ const stubs = {
     template: `<select v-if="type === 'select'" :aria-label="label" :value="value"><slot /></select>
       <input v-else :aria-label="label" :data-info="info">`
   },
-  'f7-list-button': true,
+  'f7-list-button': { props: ['title'], template: '<button class="action">{{ title }}</button>' },
+  'f7-badge': { template: '<span class="badge"><slot /></span>' },
   'f7-toggle': {
     props: ['checked'],
     template: '<button class="toggle" :data-on="String(checked)" @click="$emit(\'toggle:change\', !checked)" />'
@@ -97,6 +98,34 @@ afterEach(() => {
 })
 
 describe('mcp-server-edit', () => {
+  const actions = () => wrapper.findAll('button.action').map((button) => button.text())
+
+  it('logs out and keeps what was entered', async () => {
+    const stored = { ...server, tokenSet: false, loggedIn: true }
+    const request = vi.spyOn(client, 'request').mockResolvedValue(stored as never)
+    await mountPage({ serverId: 'notion' })
+    expect(wrapper.get('.badge').text()).toBe('Connected')
+    expect(actions()).toEqual(['Log in', 'Log out', 'dialogs.delete'])
+
+    await access().setValue('USERS')
+    request.mockResolvedValue({ ...stored, loggedIn: false, status: 'LOGIN_REQUIRED' } as never)
+    await wrapper.findAll('button.action')[1]!.trigger('click')
+    await flushPromises()
+    expect(request).toHaveBeenLastCalledWith(expect.objectContaining({ method: 'POST', url: '/mcp/servers/{id}/logout' }))
+    expect(wrapper.get('.badge').text()).toBe('Login required')
+    expect(actions()).toEqual(['Log in', 'dialogs.delete'])
+    expect(access().element.value).toBe('USERS')
+  })
+
+  it('offers no login for a server with a fixed token or a new one', async () => {
+    vi.spyOn(client, 'request').mockResolvedValue(server as never)
+    await mountPage({ serverId: 'notion' })
+    expect(actions()).toEqual(['dialogs.delete'])
+    wrapper.unmount()
+    await mountPage({ createMode: true })
+    expect(actions()).toEqual([])
+  })
+
   it('shows markup in an error as text', async () => {
     vi.spyOn(client, 'request').mockResolvedValue(server as never)
     await mountPage({ serverId: 'notion' })
@@ -152,7 +181,6 @@ describe('mcp-server-edit', () => {
     const request = vi.spyOn(client, 'request').mockResolvedValue(server as never)
     await mountPage({ serverId: 'notion' })
     expect(hint().text()).toContain('Nobody can use its tools')
-    expect(hint().get('a').attributes('href')).toBe('/settings/assistant-access')
 
     await access().setValue('USERS')
     expect(hint().exists()).toBe(false)

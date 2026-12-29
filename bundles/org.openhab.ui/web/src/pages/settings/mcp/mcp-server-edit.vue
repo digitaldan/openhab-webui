@@ -3,7 +3,7 @@
     <f7-navbar>
       <oh-nav-content
         :title="pageTitle + dirtyIndicator"
-        back-link-url="/settings/mcp-servers/"
+        :back-link-url="AI_TOOLS_PATH"
         :save-link="loaded ? `${t('dialogs.save')}${$device.desktop ? ' (Ctrl-S)' : ''}` : undefined"
         :f7router
         @save="save()" />
@@ -20,11 +20,15 @@
         <group-box :title="t('mcp.edit.server')">
           <f7-block-footer v-if="server && isUnusedMcpServer(server.status, form.access)" class="padding-horizontal">
             {{ t('mcp.access.nobody') }}
-            <f7-link :href="ASSISTANT_ACCESS_PATH">
-              {{ t('mcp.access.link') }}
-            </f7-link>
           </f7-block-footer>
           <f7-list inline-labels no-hairlines-md>
+            <f7-list-item v-if="server" :title="t('mcp.edit.status')" :footer="server.statusMessage || undefined">
+              <template #after>
+                <f7-badge :color="mcpStatusColor(server.status)">
+                  {{ t(`mcp.status.${server.status}`) }}
+                </f7-badge>
+              </template>
+            </f7-list-item>
             <f7-list-input
               v-if="createMode"
               :label="t('mcp.edit.id')"
@@ -120,6 +124,9 @@
         </group-box>
 
         <f7-list v-if="!createMode">
+          <!-- a login uses the stored settings, so changes have to be saved first -->
+          <f7-list-button v-if="server && canLogIn(server)" :class="{ disabled: dirty }" :title="t('mcp.servers.logIn')" @click="logIn()" />
+          <f7-list-button v-if="server?.loggedIn" :title="t('mcp.servers.logOut')" @click="logOut()" />
           <f7-list-button color="red" :title="t('dialogs.delete')" @click="remove()" />
         </f7-list>
       </f7-col>
@@ -134,7 +141,7 @@
 </style>
 
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import type { Router } from 'framework7'
 import { f7 } from 'framework7-vue'
 import { useI18n } from 'vue-i18n'
@@ -142,21 +149,26 @@ import { onKeyStroke } from '@vueuse/core'
 
 import { showAlertDialog, showConfirmDialog, showToast } from '@/js/dialog-promises'
 import { loadLocaleMessages } from '@/js/i18n'
-import { ASSISTANT_ACCESS_PATH, accessValues } from '@/js/openhab/assistant-access'
+import { AI_TOOLS_PATH, accessValues } from '@/js/openhab/assistant-access'
 import {
   MCP_SERVER_ID_PATTERN,
   type McpServer,
   type McpServerForm,
   accessReset,
+  canLogIn,
   deleteMcpServer,
   getMcpServer,
   isHttpUrl,
   isReservedMcpServerId,
   isUnusedMcpServer,
   isValidMcpServerId,
+  logOutOfMcpServer,
   mcpErrorMessage,
   mcpServerExists,
   mcpServerForm,
+  mcpStatusColor,
+  onMcpLogin,
+  openMcpLogin,
   putMcpServer,
   storedSecretsKept,
   toMcpServerUpdate
@@ -165,6 +177,9 @@ import { escapeHtml } from '@/pages/list-helpers'
 import { useDirty } from '@/pages/useDirty'
 
 // --- Constants/Store/Types ---
+// The status of a server changes after it connects
+const POLL_INTERVAL_MS = 5000
+
 const { t, mergeLocaleMessage } = useI18n({ useScope: 'local' })
 
 // --- Defines ---
@@ -185,6 +200,8 @@ const server = ref<McpServer | null>(null)
 const advancedOpened = ref<boolean>(false)
 const loadError = ref<string | null>(null)
 let saving = false
+let pollTimer: ReturnType<typeof setInterval> | null = null
+let stopLoginListener: (() => void) | null = null
 
 // --- Computed ---
 const pageTitle = computed(() => (props.createMode ? t('mcp.edit.addTitle') : (props.serverId ?? '')))
@@ -208,6 +225,18 @@ onMounted(() => {
   // the names of the access values
   void loadLocaleMessages('assistant-access', mergeLocaleMessage)
   void load()
+  if (props.createMode) return
+  pollTimer = setInterval(() => void refreshStatus(), POLL_INTERVAL_MS)
+  stopLoginListener = onMcpLogin((message) => {
+    if (!message.ok || !message.serverId || message.serverId !== props.serverId) return
+    void refreshStatus()
+    void showToast(t('mcp.servers.loggedIn', { id: escapeHtml(message.serverId) }))
+  })
+})
+
+onUnmounted(() => {
+  if (pollTimer) clearInterval(pollTimer)
+  stopLoginListener?.()
 })
 
 if (f7.device.desktop) {
@@ -267,11 +296,47 @@ async function save() {
     await putMcpServer(id, toMcpServerUpdate(values, server.value))
     dirty.value = false
     void showToast(t('mcp.edit.saved', { id: escapeHtml(id) }))
-    props.f7router.back('/settings/mcp-servers/', { force: true })
+    props.f7router.back(AI_TOOLS_PATH, { force: true })
   } catch (err) {
     await showAlertDialog(escapeHtml(await mcpErrorMessage(err)), t('mcp.edit.saveFailed'))
   } finally {
     saving = false
+  }
+}
+
+/** Updates what is shown about the connection. The form keeps what the user entered. */
+async function refreshStatus() {
+  if (!server.value || !props.serverId) return
+  try {
+    showStatus(await getMcpServer(props.serverId))
+  } catch (err) {
+    console.error('Failed to load the status of the MCP server:', err)
+  }
+}
+
+function showStatus(latest: McpServer) {
+  if (!server.value) return
+  const { status, statusMessage, loggedIn, toolCount } = latest
+  server.value = { ...server.value, status, statusMessage, loggedIn, toolCount }
+}
+
+async function logIn() {
+  if (!props.serverId || dirty.value) return
+  // openMcpLogin opens the login window before it awaits anything, so the window still counts as opened by this click
+  try {
+    if (!(await openMcpLogin(props.serverId))) await showAlertDialog(t('mcp.login.popupBlocked'), t('mcp.login.failed'))
+  } catch (err) {
+    await showAlertDialog(escapeHtml(await mcpErrorMessage(err)), t('mcp.login.failed'))
+  }
+}
+
+async function logOut() {
+  if (!props.serverId) return
+  try {
+    showStatus(await logOutOfMcpServer(props.serverId))
+    void showToast(t('mcp.servers.loggedOut', { id: escapeHtml(props.serverId) }))
+  } catch (err) {
+    await showAlertDialog(escapeHtml(await mcpErrorMessage(err)), t('mcp.servers.actionFailed'))
   }
 }
 
@@ -284,7 +349,7 @@ async function remove() {
     await deleteMcpServer(id)
     dirty.value = false
     void showToast(t('mcp.servers.deleted', { id: escapeHtml(id) }))
-    props.f7router.back('/settings/mcp-servers/', { force: true })
+    props.f7router.back(AI_TOOLS_PATH, { force: true })
   } catch (err) {
     await showAlertDialog(escapeHtml(await mcpErrorMessage(err)), t('mcp.servers.actionFailed'))
   }

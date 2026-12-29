@@ -5,6 +5,8 @@ import { createI18n } from 'vue-i18n'
 
 import { client } from '@/api/client.gen'
 import messages from '@/assets/i18n/assistant-access/en.json'
+import mcpMessages from '@/assets/i18n/mcp/en.json'
+import { useRuntimeStore } from '@/js/stores/useRuntimeStore'
 import AssistantAccess from './assistant-access.vue'
 
 const answer = vi.hoisted(() => ({ confirm: true }))
@@ -20,18 +22,22 @@ vi.mock('framework7-vue', async (importOriginal) => ({
 
 const slot = { template: '<div><slot /></div>' }
 const stubs = {
-  'f7-page': { template: '<div class="page" @click.self="$emit(\'page:afterin\')"><slot /></div>' },
+  'f7-page': { template: '<div class="page" @click.self="$emit(\'page:afterin\')"><slot /><slot name="fixed" /></div>' },
   'f7-navbar': slot,
   'f7-block': slot,
   'f7-block-footer': slot,
   'f7-col': slot,
-  'f7-link': { template: '<a><slot /></a>' },
+  'f7-link': { props: ['href'], template: '<a :href="href"><slot /></a>' },
+  'f7-fab': slot,
+  'f7-fab-buttons': slot,
+  'f7-fab-button': { props: ['label'], template: '<button>{{ label }}</button>' },
+  'f7-badge': { template: '<span class="badge"><slot /></span>' },
   'group-box': { props: ['title'], template: '<section :data-title="title"><slot /></section>' },
   'f7-list': slot,
   'f7-list-item': {
     props: ['title', 'after'],
     template: `<div class="item" :data-title="title">{{ title }} <span class="after">{{ after }}</span>
-      <slot /><slot name="footer" /><slot name="after" /><slot name="root-end" /></div>`
+      <slot name="title" /><slot /><slot name="footer" /><slot name="after" /><slot name="root-end" /></div>`
   },
   'f7-list-input': {
     props: ['label', 'value'],
@@ -61,6 +67,31 @@ let kitchenUser: string | undefined
 let groups: ReturnType<typeof toolGroup>[]
 let rules: Record<string, { editable: boolean; triggers: { id: string; type: string; configuration: object }[]; name?: string }>
 let failure: Error | undefined
+let servers: object[] | Error | undefined
+const navigate = vi.fn()
+
+async function showPage() {
+  const pinia = createPinia()
+  useRuntimeStore(pinia).apiEndpoints = servers ? [{ type: 'mcp', url: '/rest/mcp' }] : []
+  wrapper = mount(AssistantAccess, {
+    props: { f7router: { navigate } as never },
+    global: {
+      plugins: [
+        pinia,
+        createI18n({
+          legacy: false,
+          locale: 'en',
+          messages: { en: { ...messages, ...mcpMessages } },
+          missingWarn: false,
+          fallbackWarn: false
+        })
+      ],
+      stubs
+    }
+  })
+  await wrapper.get('.page').trigger('click')
+  await flushPromises()
+}
 
 beforeEach(async () => {
   answer.confirm = true
@@ -69,6 +100,8 @@ beforeEach(async () => {
   requests = []
   kitchenUser = 'boss'
   failure = undefined
+  servers = undefined
+  navigate.mockClear()
   groups = [
     toolGroup('items', 'EVERYONE'),
     toolGroup('unshared-items', 'ADMINISTRATORS'),
@@ -120,6 +153,10 @@ beforeEach(async () => {
       return requests.push(options)
     }
     if (options.url === '/tools/groups') return structuredClone(groups)
+    if (options.url === '/mcp/servers') {
+      if (servers instanceof Error) throw servers
+      return structuredClone(servers)
+    }
     return {
       sources: [
         { id: 'kitchen', label: 'Kitchen <b>', user: kitchenUser, available: true },
@@ -132,18 +169,7 @@ beforeEach(async () => {
       ]
     }
   }) as never)
-  wrapper = mount(AssistantAccess, {
-    props: { f7router: {} as never },
-    global: {
-      plugins: [
-        createPinia(),
-        createI18n({ legacy: false, locale: 'en', messages: { en: messages }, missingWarn: false, fallbackWarn: false })
-      ],
-      stubs
-    }
-  })
-  await wrapper.get('.page').trigger('click')
-  await flushPromises()
+  await showPage()
 })
 
 afterEach(() => {
@@ -298,6 +324,98 @@ describe('assistant-access', () => {
       expect(requests).toEqual([])
       expect(alert.mock.calls[0]![0]).toContain('cannot be edited')
       expect(item('Tool rule:movie').find('select').exists()).toBe(false)
+    })
+  })
+
+  it('starts a new rule that is a tool', async () => {
+    const [button, ...others] = wrapper.findAll('button')
+    expect(others).toEqual([])
+    await button!.trigger('click')
+    expect(navigate).toHaveBeenCalledExactlyOnceWith('/settings/rules/add', {
+      props: { newTriggers: [{ id: '1', type: 'core.ToolCallTrigger', configuration: {} }] }
+    })
+  })
+
+  describe('MCP servers', () => {
+    const server = (id: string, status: string, options: object = {}) => ({ id, status, url: `https://${id}.example.com`, ...options })
+    const box = () => wrapper.get('section[data-title="MCP servers"]')
+    const rows = () => box().findAll('.item')
+
+    async function reopen(value: typeof servers) {
+      wrapper.unmount()
+      servers = value
+      await showPage()
+    }
+
+    it('has no box for them without the add-on', () => {
+      expect(wrapper.find('section[data-title="MCP servers"]').exists()).toBe(false)
+      expect(wrapper.text()).not.toContain('Add MCP server')
+    })
+
+    it('shows each server with its status and access', async () => {
+      await reopen([server('search', 'CONNECTED'), server('new', 'ERROR', { statusMessage: 'Refused <img>' })])
+      const [added, search] = rows()
+      expect(added!.text()).toContain('Error')
+      expect(added!.text()).toContain('Refused <img>')
+      // its group is not there yet
+      expect(added!.find('select').exists()).toBe(false)
+      expect(search!.get('a').attributes('href')).toBe('/settings/ai-tools/mcp-servers/search')
+      expect(search!.get('.badge').text()).toBe('Connected')
+      expect(search!.get('select').element.value).toBe('USERS')
+      // the box the add-on asks for would show the server twice
+      expect(wrapper.find('section[data-title="MCP Client"]').exists()).toBe(false)
+    })
+
+    it('can add the first server', async () => {
+      await reopen([])
+      expect(box().get('a').attributes('href')).toBe('/settings/ai-tools/mcp-servers/add')
+      await wrapper.get('button').trigger('click')
+      expect(navigate).toHaveBeenCalledExactlyOnceWith('/settings/ai-tools/mcp-servers/add')
+    })
+
+    it('offers a login only to servers that need one', async () => {
+      await reopen([
+        server('a', 'LOGIN_REQUIRED'),
+        server('b', 'CONNECTED', { loggedIn: true }),
+        server('c', 'ERROR', { tokenSet: true }),
+        server('d', 'DISABLED')
+      ])
+      expect(rows().map((row) => row.find('.log-in').exists())).toEqual([true, false, false, false, false])
+    })
+
+    it('shows markup in the error of a login as text', async () => {
+      await reopen([server('evil', 'LOGIN_REQUIRED')])
+      vi.spyOn(window, 'open').mockReturnValue({ close: vi.fn() } as never)
+      failure = new Error('Failed: <img src=x onerror="alert(1)">')
+      await box().get('.log-in').trigger('click')
+      await flushPromises()
+      const dialog = document.createElement('div')
+      dialog.innerHTML = alert.mock.calls[0]![0]
+      expect(dialog.children).toHaveLength(0)
+      expect(dialog.textContent).toBe(failure.message)
+    })
+
+    it('still shows the other settings if the servers cannot be loaded', async () => {
+      await reopen(new Error('Broken'))
+      expect(box().text()).toContain('Could not load the MCP servers: Broken')
+      expect(select('items').element.value).toBe('EVERYONE')
+    })
+
+    it('loads the tools of a server again once it is connected', async () => {
+      vi.useFakeTimers()
+      try {
+        servers = [server('search', 'CONNECTING')]
+        wrapper.unmount()
+        await showPage()
+        servers = [server('search', 'CONNECTED')]
+        groups.find((group) => group.uid === 'mcp.search')!.tools = [tool('find')] as never
+        await vi.advanceTimersByTimeAsync(5000)
+        await flushPromises()
+        expect(rows()[0]!.text()).toContain('Connected')
+        expect(rows()[0]!.text()).toContain('Show tools (1)')
+      } finally {
+        vi.useRealTimers()
+      }
     })
   })
 

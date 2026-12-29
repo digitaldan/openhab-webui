@@ -1,6 +1,6 @@
 {
-  "access.title": "AI Tool Permissions",
-  "access.description": "Choose who can use what in chat, by voice and through MCP clients.",
+  "access.title": "AI Tools",
+  "access.description": "The tools that assistants can use in chat, by voice and through MCP clients. Choose who may use them.",
   "access.legend.OFF": "Nobody.",
   "access.legend.EVERYONE": "All users. While \"Implicit User Role\" is on, also requests without a login.",
   "access.legend.USERS": "Users who are logged in.",
@@ -18,6 +18,7 @@
   "access.tools.hide": "Hide tools",
   "access.tools.off": "None of these can be used while the setting above is off.",
   "access.rules.notEditable": "The rule cannot be edited or is no longer a tool.",
+  "access.rules.add": "Add a rule as a tool",
   "access.things.description": "An action can send a message or restart a device, so chat and voice always ask before they run one.",
   "access.things.showAll": "Show all Things ({count})",
   "access.things.showUsed": "Show only Things in use",
