@@ -11,50 +11,100 @@ const answer = vi.hoisted(() => ({ confirm: true }))
 const confirm = vi.hoisted(() =>
   vi.fn((_message: string, _title: string, ok: () => void, cancel: () => void) => (answer.confirm ? ok() : cancel()))
 )
+const alert = vi.hoisted(() => vi.fn((_message: string, _title: string, closed: () => void) => closed()))
 
 vi.mock('framework7-vue', async (importOriginal) => ({
   ...(await importOriginal<typeof import('framework7-vue')>()),
-  f7: { dialog: { confirm, alert: vi.fn() } }
+  f7: { dialog: { confirm, alert } }
 }))
 
-const slot = { template: '<div><slot /><slot name="after" /></div>' }
+const slot = { template: '<div><slot /></div>' }
 const stubs = {
   'f7-page': { template: '<div class="page" @click.self="$emit(\'page:afterin\')"><slot /></div>' },
   'f7-navbar': slot,
   'f7-block': slot,
   'f7-block-footer': slot,
   'f7-col': slot,
-  'group-box': slot,
+  'f7-link': { template: '<a><slot /></a>' },
+  'group-box': { props: ['title'], template: '<section :data-title="title"><slot /></section>' },
   'f7-list': slot,
-  'f7-list-item': slot,
+  'f7-list-item': {
+    props: ['title', 'after'],
+    template: `<div class="item" :data-title="title">{{ title }} <span class="after">{{ after }}</span>
+      <slot name="footer" /><slot name="after" /><slot name="root-end" /></div>`
+  },
   'f7-list-input': {
     props: ['label', 'value'],
     template: '<select :aria-label="label" :value="value" @change="$emit(\'change\', $event)"><slot /></select>'
   },
-  'f7-toggle': {
-    props: ['checked'],
-    template: '<button class="full" :data-on="String(checked)" @click="$emit(\'toggle:change\', !checked)" />'
-  },
   'oh-nav-content': true
 }
+
+const toolGroup = (uid: string, access: string, options: object = {}) => ({
+  uid,
+  label: uid,
+  description: `About ${uid}`,
+  access,
+  defaultAccess: 'OFF',
+  administratorsOnly: false,
+  toolAccess: false,
+  tools: [],
+  ...options
+})
+const tool = (uid: string, access?: string) => ({ uid, label: `Tool ${uid}`, effect: 'CHANGE', ...(access ? { access } : {}) })
 
 let wrapper: VueWrapper
 let requests: { method?: string; url: string; path?: unknown; body?: unknown }[]
 let kitchenUser: string | undefined
+let groups: ReturnType<typeof toolGroup>[]
+let rules: Record<string, { editable: boolean; triggers: { id: string; type: string; configuration: object }[]; name?: string }>
+let failure: Error | undefined
 
 beforeEach(async () => {
   answer.confirm = true
   confirm.mockClear()
+  alert.mockClear()
   requests = []
   kitchenUser = 'boss'
-  vi.spyOn(client, 'get').mockResolvedValue({ fullAccess: false } as never)
+  failure = undefined
+  groups = [
+    toolGroup('items', 'EVERYONE'),
+    toolGroup('unshared-items', 'ADMINISTRATORS'),
+    toolGroup('rules', 'OFF', { administratorsOnly: true, description: 'Change <i>rules</i>', tools: [tool('rule-list')] }),
+    toolGroup('rule-tools', 'EVERYONE', {
+      toolAccess: true,
+      tools: [tool('rule:movie', 'USERS'), tool('rule:file'), tool('rule:lost', 'OFF')]
+    }),
+    toolGroup('mcp.search', 'USERS', { label: 'search <b>', section: 'MCP Client' })
+  ]
+  const toolTrigger = (configuration: object) => ({ id: 'tool', type: 'core.ToolCallTrigger', configuration })
+  rules = {
+    movie: {
+      editable: true,
+      triggers: [
+        { id: 'time', type: 'timer.TimeOfDayTrigger', configuration: { time: '20:00' } },
+        toolTrigger({ description: 'Starts a movie', access: 'USERS' })
+      ]
+    },
+    file: { editable: false, triggers: [toolTrigger({})] }
+  }
+  vi.spyOn(client, 'get').mockImplementation((async (options: { path: { ruleUID: string } }) => {
+    await Promise.resolve()
+    const rule = rules[options.path.ruleUID]
+    if (!rule) throw new Error('Not found')
+    return structuredClone(rule)
+  }) as never)
   vi.spyOn(client, 'put').mockImplementation((async (options: never) => {
     await Promise.resolve()
     requests.push(options)
   }) as never)
   vi.spyOn(client, 'request').mockImplementation((async (options: { method: string; url: string }) => {
     await Promise.resolve()
-    if (options.method !== 'GET') return requests.push(options)
+    if (options.method !== 'GET') {
+      if (failure) throw failure
+      return requests.push(options)
+    }
+    if (options.url === '/tools/groups') return structuredClone(groups)
     return {
       sources: [
         { id: 'kitchen', label: 'Kitchen <b>', user: kitchenUser, available: true },
@@ -91,34 +141,142 @@ async function choose(label: string, user: string) {
   await flushPromises()
 }
 
-async function toggle() {
-  await wrapper.get('button.full').trigger('click')
+const select = (label: string) => wrapper.get<HTMLSelectElement>(`select[aria-label="${label}"]`)
+const options = (label: string) =>
+  select(label)
+    .findAll('option')
+    .map((option) => option.text())
+const item = (title: string) => wrapper.get(`.item[data-title="${title}"]`)
+
+async function toggleTools(group: string) {
+  await item(group).get('a').trigger('click')
   await flushPromises()
 }
 
+const setAccess = (uid: string, access: string) =>
+  expect.objectContaining({ method: 'PUT', url: '/tools/groups/{uid}/access', path: { uid }, body: access })
+
 describe('assistant-access', () => {
-  it('names the microphones of administrators before turning on full access', async () => {
-    await toggle()
+  it('shows the groups of openHAB and of each add-on in their own box', () => {
+    const boxes = wrapper.findAll('section').map((box) => [box.attributes('data-title'), box.findAll('select').length])
+    expect(boxes).toEqual([
+      ['openHAB', 4],
+      ['MCP Client', 1],
+      ['Microphones', 3]
+    ])
+    expect(select('items').element.value).toBe('EVERYONE')
+    expect(item('search <b>').text()).toContain('About mcp.search')
+  })
+
+  it('offers only two values for groups for administrators', () => {
+    expect(options('items')).toEqual(['Off', 'Everyone', 'Users', 'Administrators'])
+    expect(options('rules')).toEqual(['Off', 'Administrators'])
+  })
+
+  it('saves a change at once and shows the stored value', async () => {
+    groups[0]!.access = 'USERS'
+    await choose('items', 'ADMINISTRATORS')
+    expect(confirm).not.toHaveBeenCalled()
+    expect(requests).toEqual([setAccess('items', 'ADMINISTRATORS')])
+    expect(select('items').element.value).toBe('USERS')
+  })
+
+  it('shows the stored value after an error', async () => {
+    failure = new Error('Refused <img>')
+    await choose('items', 'OFF')
+    expect(alert).toHaveBeenCalledOnce()
+    expect(alert.mock.calls[0]![0]).toBe('Refused &lt;img&gt;')
+    expect(select('items').element.value).toBe('EVERYONE')
+  })
+
+  it('names the microphones of administrators before a group for administrators is turned on', async () => {
+    await choose('rules', 'ADMINISTRATORS')
     expect(confirm).toHaveBeenCalledOnce()
-    expect(confirm.mock.calls[0]![0]).toContain('Kitchen &lt;b&gt;')
-    expect(confirm.mock.calls[0]![0]).not.toContain('Hall')
-    expect(requests).toEqual([expect.objectContaining({ body: { fullAccess: true } })])
+    const [message, title] = confirm.mock.calls[0]!
+    expect(title).toBe('rules: Administrators')
+    expect(message).toContain('Change &lt;i&gt;rules&lt;/i&gt;')
+    expect(message).toContain('Kitchen &lt;b&gt;')
+    expect(message).not.toContain('Hall')
+    expect(requests).toEqual([setAccess('rules', 'ADMINISTRATORS')])
   })
 
   it('does not mention microphones if none has an administrator', async () => {
     kitchenUser = undefined
-    await toggle()
+    await choose('rules', 'ADMINISTRATORS')
     expect(confirm.mock.calls[0]![0]).not.toContain('microphones')
+  })
+
+  it('asks before Items that are not shared get a wider access, but not before a narrower one', async () => {
+    await choose('unshared-items', 'OFF')
+    expect(confirm).not.toHaveBeenCalled()
+    await choose('unshared-items', 'USERS')
+    expect(confirm).toHaveBeenCalledOnce()
+    expect(confirm.mock.calls[0]![0]).toContain('all Items')
+    expect(requests).toEqual([setAccess('unshared-items', 'OFF'), setAccess('unshared-items', 'USERS')])
   })
 
   it('changes nothing after a cancel', async () => {
     answer.confirm = false
-    await toggle()
+    await choose('rules', 'ADMINISTRATORS')
     await choose('Hall', 'boss')
     expect(confirm).toHaveBeenCalledTimes(2)
     expect(requests).toEqual([])
-    expect(wrapper.get('button.full').attributes('data-on')).toBe('false')
-    expect((wrapper.get('select[aria-label="Hall"]').element as HTMLSelectElement).value).toBe('')
+    expect(select('rules').element.value).toBe('OFF')
+    expect(select('Hall').element.value).toBe('')
+  })
+
+  it('shows and hides the tools of a group', async () => {
+    expect(item('items').find('a').exists()).toBe(false)
+    await toggleTools('rules')
+    expect(item('rules').text()).toContain('Tool rule-list')
+    expect(item('Tool rule-list').get('.after').text()).toBe('')
+    await toggleTools('rules')
+    expect(item('rules').text()).not.toContain('Tool rule-list')
+  })
+
+  describe('rules', () => {
+    it('shows the access of rules that cannot be edited or read as text', async () => {
+      await toggleTools('rule-tools')
+      expect(select('Tool rule:movie').element.value).toBe('USERS')
+      expect(options('Tool rule:movie')).toEqual(['Default (Everyone)', 'Off', 'Everyone', 'Users', 'Administrators'])
+      expect(item('Tool rule:file').find('select').exists()).toBe(false)
+      expect(item('Tool rule:file').get('.after').text()).toBe('Default (Everyone)')
+      expect(item('Tool rule:lost').find('select').exists()).toBe(false)
+      expect(item('Tool rule:lost').get('.after').text()).toBe('Off')
+      expect(wrapper.text()).not.toContain('No rule can be used')
+    })
+
+    it('says that no rule can be used while the group is off', async () => {
+      groups[3]!.access = 'OFF'
+      await choose('items', 'USERS')
+      await toggleTools('rule-tools')
+      expect(item('rule-tools').text()).toContain('No rule can be used')
+    })
+
+    it('changes only the access, in the rule as it is stored now', async () => {
+      await toggleTools('rule-tools')
+      rules.movie!.name = 'Renamed meanwhile'
+      const expected = structuredClone(rules.movie!)
+      expected.triggers[1]!.configuration = { description: 'Starts a movie', access: 'ADMINISTRATORS' }
+      await choose('Tool rule:movie', 'ADMINISTRATORS')
+      expect(requests).toEqual([expect.objectContaining({ url: '/rules/{ruleUID}', path: { ruleUID: 'movie' }, body: expected })])
+    })
+
+    it('removes the access for the default', async () => {
+      await toggleTools('rule-tools')
+      await choose('Tool rule:movie', '')
+      const { triggers } = requests[0]!.body as (typeof rules)[string]
+      expect(triggers[1]!.configuration).toEqual({ description: 'Starts a movie' })
+    })
+
+    it('does not write a rule that can no longer be edited', async () => {
+      await toggleTools('rule-tools')
+      rules.movie!.editable = false
+      await choose('Tool rule:movie', 'EVERYONE')
+      expect(requests).toEqual([])
+      expect(alert.mock.calls[0]![0]).toContain('cannot be edited')
+      expect(item('Tool rule:movie').find('select').exists()).toBe(false)
+    })
   })
 
   it('warns only when an administrator is assigned', async () => {

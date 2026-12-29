@@ -11,8 +11,8 @@ import {
   isHttpUrl,
   isMcpOAuthCallbackPage,
   isReservedMcpServerId,
+  isUnusedMcpServer,
   isValidMcpServerId,
-  mcpAccessHint,
   mcpErrorMessage,
   mcpOAuthCallbackParams,
   mcpOAuthCallbackUrl,
@@ -28,7 +28,7 @@ const server: McpServer = {
   id: 'notion',
   url: 'https://mcp.notion.com/mcp',
   enabled: true,
-  shared: true,
+  access: 'USERS',
   alwaysConfirm: false,
   clientId: 'my-client',
   tokenSet: false,
@@ -44,7 +44,7 @@ const serverWithoutNulls: McpServer = {
   id: 'search',
   url: 'http://127.0.0.1:3000/mcp',
   enabled: false,
-  shared: false,
+  access: 'OFF',
   alwaysConfirm: true,
   tokenSet: true,
   clientSecretSet: false,
@@ -166,25 +166,12 @@ describe('canLogIn', () => {
   })
 })
 
-describe('mcpAccessHint', () => {
-  it('says that only administrators with full access use a connected server that is not shared', () => {
-    expect(mcpAccessHint('CONNECTED', false, true)).toBe('mcp.access.adminsOnly')
-  })
-
-  it('says that nobody can use such a server while full access is off', () => {
-    expect(mcpAccessHint('CONNECTED', false, false)).toBe('mcp.access.nobody')
-  })
-
-  it('does not claim that nobody can use it if full access could not be read', () => {
-    expect(mcpAccessHint('CONNECTED', false, null)).toBe('mcp.access.adminsOnly')
-  })
-
-  it('says nothing about a shared server or one that is not connected', () => {
-    expect(mcpAccessHint('CONNECTED', true, false)).toBeNull()
-    expect(mcpAccessHint('DISABLED', false, false)).toBeNull()
-    expect(mcpAccessHint('CONNECTING', false, false)).toBeNull()
-    expect(mcpAccessHint('LOGIN_REQUIRED', false, false)).toBeNull()
-    expect(mcpAccessHint('ERROR', false, false)).toBeNull()
+describe('isUnusedMcpServer', () => {
+  it('is only true for a connected server whose access is off', () => {
+    expect(isUnusedMcpServer('CONNECTED', 'OFF')).toBe(true)
+    expect(isUnusedMcpServer('CONNECTED', 'ADMINISTRATORS')).toBe(false)
+    expect(isUnusedMcpServer('DISABLED', 'OFF')).toBe(false)
+    expect(isUnusedMcpServer('ERROR', 'OFF')).toBe(false)
   })
 })
 
@@ -232,7 +219,7 @@ describe('update payloads', () => {
       id: '',
       url: '',
       enabled: true,
-      shared: false,
+      access: 'ADMINISTRATORS',
       alwaysConfirm: false,
       clientId: '',
       token: '',
@@ -242,11 +229,10 @@ describe('update payloads', () => {
     })
   })
 
-  it('sends the form of an unchanged server without its secrets', () => {
-    expect(toMcpServerUpdate(mcpServerForm(server))).toEqual({
+  it('sends the form of an unchanged server without its secrets and access', () => {
+    expect(toMcpServerUpdate(mcpServerForm(server), server)).toEqual({
       url: 'https://mcp.notion.com/mcp',
       enabled: true,
-      shared: true,
       alwaysConfirm: false,
       clientId: 'my-client',
       token: null,
@@ -257,15 +243,16 @@ describe('update payloads', () => {
   it('sends the changes of the form', () => {
     const form = {
       ...mcpServerForm(server),
+      access: 'OFF' as const,
       url: ' https://example.com/mcp ',
       clientId: '',
       token: 'secret-token',
       removeClientSecret: true
     }
-    expect(toMcpServerUpdate(form)).toEqual({
+    expect(toMcpServerUpdate(form, server)).toEqual({
       url: 'https://example.com/mcp',
       enabled: true,
-      shared: true,
+      access: 'OFF',
       alwaysConfirm: false,
       clientId: null,
       token: 'secret-token',
@@ -273,11 +260,14 @@ describe('update payloads', () => {
     })
   })
 
-  it('changes a flag of a server without touching its URL, client id or secrets', () => {
+  it('sends the access of a new server', () => {
+    expect(toMcpServerUpdate(mcpServerForm())).toMatchObject({ access: 'ADMINISTRATORS' })
+  })
+
+  it('changes a flag of a server without touching its URL, client id, access or secrets', () => {
     expect(mcpServerUpdate(server, { enabled: false })).toEqual({
       url: 'https://mcp.notion.com/mcp',
       enabled: false,
-      shared: true,
       alwaysConfirm: false,
       clientId: 'my-client',
       token: null,
@@ -290,7 +280,6 @@ describe('update payloads', () => {
     expect(mcpServerUpdate(serverWithoutNulls, { enabled: true })).toEqual({
       url: 'http://127.0.0.1:3000/mcp',
       enabled: true,
-      shared: false,
       alwaysConfirm: true,
       clientId: null,
       token: null,

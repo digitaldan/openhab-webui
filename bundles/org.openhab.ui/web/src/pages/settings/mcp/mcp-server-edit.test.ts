@@ -4,6 +4,7 @@ import { createPinia } from 'pinia'
 import { createI18n } from 'vue-i18n'
 
 import { client } from '@/api/client.gen'
+import accessMessages from '@/assets/i18n/assistant-access/en.json'
 import messages from '@/assets/i18n/mcp/en.json'
 import { ApiError } from '@/js/hey-api'
 import type { McpServer } from '@/js/openhab/mcp'
@@ -13,14 +14,14 @@ const alert = vi.hoisted(() => vi.fn((_message: string, _title: string, closed: 
 
 vi.mock('framework7-vue', async (importOriginal) => ({
   ...(await importOriginal<typeof import('framework7-vue')>()),
-  f7: { device: { desktop: false }, dialog: { alert } }
+  f7: { device: { desktop: false }, dialog: { alert }, toast: { create: () => ({ open: vi.fn() }) } }
 }))
 
 const server: McpServer = {
   id: 'notion',
   url: 'https://mcp.notion.com/mcp',
   enabled: true,
-  shared: false,
+  access: 'OFF',
   alwaysConfirm: false,
   clientId: 'my-client',
   tokenSet: true,
@@ -40,7 +41,11 @@ const stubs = {
   'f7-list': slot,
   'f7-list-item': { template: '<div><slot /><slot name="after" /></div>' },
   'f7-accordion-content': slot,
-  'f7-list-input': { props: ['label', 'info'], template: '<input :aria-label="label" :data-info="info">' },
+  'f7-list-input': {
+    props: ['label', 'info', 'type', 'value'],
+    template: `<select v-if="type === 'select'" :aria-label="label" :value="value"><slot /></select>
+      <input v-else :aria-label="label" :data-info="info">`
+  },
   'f7-list-button': true,
   'f7-toggle': {
     props: ['checked'],
@@ -57,7 +62,13 @@ async function mountPage(props: { serverId?: string; createMode?: boolean }) {
     global: {
       plugins: [
         createPinia(),
-        createI18n({ legacy: false, locale: 'en', messages: { en: messages }, missingWarn: false, fallbackWarn: false })
+        createI18n({
+          legacy: false,
+          locale: 'en',
+          messages: { en: { ...messages, ...accessMessages } },
+          missingWarn: false,
+          fallbackWarn: false
+        })
       ],
       mocks: { $device: { desktop: false } },
       stubs
@@ -69,19 +80,7 @@ async function mountPage(props: { serverId?: string; createMode?: boolean }) {
 const field = (label: string) => wrapper.get(`input[aria-label="${label}"]`)
 const hint = () => wrapper.find('.block-footer')
 
-/** Shows the page of the stored server. `fullAccess` is what the full access setting returns, or an error. */
-async function showPage(stored: McpServer, fullAccess: boolean | Error) {
-  vi.spyOn(client, 'request').mockResolvedValue(stored as never)
-  if (fullAccess instanceof Error) {
-    vi.spyOn(client, 'get').mockRejectedValue(fullAccess)
-    vi.spyOn(console, 'error').mockImplementation(() => {})
-  } else {
-    vi.spyOn(client, 'get').mockResolvedValue({ fullAccess } as never)
-  }
-  await mountPage({ serverId: stored.id })
-  await wrapper.trigger('page:beforein')
-  await flushPromises()
-}
+const access = () => wrapper.get<HTMLSelectElement>('select[aria-label="Who may use its tools"]')
 
 async function save() {
   await wrapper.get('button.save').trigger('click')
@@ -139,37 +138,25 @@ describe('mcp-server-edit', () => {
     expect(request).not.toHaveBeenCalled()
   })
 
-  it('says that nobody can use a connected server that is not shared while full access is off', async () => {
-    await showPage(server, false)
-    expect(hint().text()).toContain('only administrators with full access can use its tools')
-    expect(hint().text()).toContain('nobody can use them at the moment')
-    const link = hint().get('a')
-    expect(link.attributes('href')).toBe('/settings/assistant-access')
-    expect(link.text()).toBe('Assistant Access')
-
-    // the second switch is Shared
-    await wrapper.findAll('button.toggle')[1]!.trigger('click')
-    expect(hint().exists()).toBe(false)
+  it('lets only administrators use a new server unless another access is chosen', async () => {
+    await mountPage({ createMode: true })
+    expect(access().element.value).toBe('ADMINISTRATORS')
+    expect(
+      access()
+        .findAll('option')
+        .map((option) => option.text())
+    ).toEqual(['Off', 'Everyone', 'Users', 'Administrators'])
   })
 
-  it('says that administrators can use it while full access is on', async () => {
-    await showPage(server, true)
-    expect(hint().text()).toContain('only administrators with full access can use its tools')
-    expect(hint().text()).not.toContain('at the moment')
-  })
+  it('says that nobody can use a connected server whose access is off, and saves another access', async () => {
+    const request = vi.spyOn(client, 'request').mockResolvedValue(server as never)
+    await mountPage({ serverId: 'notion' })
+    expect(hint().text()).toContain('Nobody can use its tools')
+    expect(hint().get('a').attributes('href')).toBe('/settings/assistant-access')
 
-  it('does not say that nobody can use it if full access cannot be read', async () => {
-    await showPage(server, new Error('offline'))
-    expect(hint().text()).toContain('only administrators with full access can use its tools')
-    expect(hint().text()).not.toContain('at the moment')
-  })
-
-  it('says nothing about a shared server or one that is not connected', async () => {
-    await showPage({ ...server, shared: true }, false)
+    await access().setValue('USERS')
     expect(hint().exists()).toBe(false)
-    wrapper.unmount()
-
-    await showPage({ ...server, status: 'DISABLED' }, false)
-    expect(hint().exists()).toBe(false)
+    await save()
+    expect(request).toHaveBeenLastCalledWith(expect.objectContaining({ method: 'PUT', body: expect.objectContaining({ access: 'USERS' }) }))
   })
 })

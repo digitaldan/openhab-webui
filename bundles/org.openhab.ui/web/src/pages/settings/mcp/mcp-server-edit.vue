@@ -1,5 +1,5 @@
 <template>
-  <f7-page ref="pageMcpServerEdit" class="mcp-server-edit-page" @page:beforein="loadFullAccess">
+  <f7-page ref="pageMcpServerEdit" class="mcp-server-edit-page">
     <f7-navbar>
       <oh-nav-content
         :title="pageTitle + dirtyIndicator"
@@ -18,8 +18,8 @@
     <f7-block v-if="loaded" class="block-narrow">
       <f7-col>
         <group-box :title="t('mcp.edit.server')">
-          <f7-block-footer v-if="accessHint" class="padding-horizontal">
-            {{ accessHint }}
+          <f7-block-footer v-if="server && isUnusedMcpServer(server.status, form.access)" class="padding-horizontal">
+            {{ t('mcp.access.nobody') }}
             <f7-link :href="ASSISTANT_ACCESS_PATH">
               {{ t('mcp.access.link') }}
             </f7-link>
@@ -55,11 +55,16 @@
                 <f7-toggle :checked="form.enabled" @toggle:change="form.enabled = $event" />
               </template>
             </f7-list-item>
-            <f7-list-item :title="t('mcp.edit.shared')" :footer="t('mcp.edit.sharedInfo')">
-              <template #after>
-                <f7-toggle :checked="form.shared" @toggle:change="form.shared = $event" />
-              </template>
-            </f7-list-item>
+            <f7-list-input
+              type="select"
+              :label="t('mcp.edit.access')"
+              :info="t('mcp.edit.accessInfo')"
+              :value="form.access"
+              @input="form.access = $event.target.value">
+              <option v-for="access in accessValues()" :key="access" :value="access">
+                {{ t(`access.value.${access}`) }}
+              </option>
+            </f7-list-input>
             <f7-list-item :title="t('mcp.edit.alwaysConfirm')" :footer="t('mcp.edit.alwaysConfirmInfo')">
               <template #after>
                 <f7-toggle :checked="form.alwaysConfirm" @toggle:change="form.alwaysConfirm = $event" />
@@ -122,6 +127,12 @@
   </f7-page>
 </template>
 
+<style lang="stylus">
+.mcp-server-edit-page
+  .item-label
+    white-space normal
+</style>
+
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import type { Router } from 'framework7'
@@ -131,7 +142,7 @@ import { onKeyStroke } from '@vueuse/core'
 
 import { showAlertDialog, showConfirmDialog, showToast } from '@/js/dialog-promises'
 import { loadLocaleMessages } from '@/js/i18n'
-import { ASSISTANT_ACCESS_PATH, getFullAccess } from '@/js/openhab/assistant-access'
+import { ASSISTANT_ACCESS_PATH, accessValues } from '@/js/openhab/assistant-access'
 import {
   MCP_SERVER_ID_PATTERN,
   type McpServer,
@@ -140,8 +151,8 @@ import {
   getMcpServer,
   isHttpUrl,
   isReservedMcpServerId,
+  isUnusedMcpServer,
   isValidMcpServerId,
-  mcpAccessHint,
   mcpErrorMessage,
   mcpServerExists,
   mcpServerForm,
@@ -172,8 +183,6 @@ const server = ref<McpServer | null>(null)
 // only set when loading, so the section does not close while the user edits it
 const advancedOpened = ref<boolean>(false)
 const loadError = ref<string | null>(null)
-// null while it is not known
-const fullAccess = ref<boolean | null>(null)
 let saving = false
 
 // --- Computed ---
@@ -181,10 +190,6 @@ const pageTitle = computed(() => (props.createMode ? t('mcp.edit.addTitle') : (p
 const secretsKept = computed(() => (server.value ? storedSecretsKept(server.value, form.value) : { token: false, clientSecret: false }))
 const tokenDropped = computed(() => !!server.value?.tokenSet && !secretsKept.value.token)
 const clientSecretDropped = computed(() => !!server.value?.clientSecretSet && !secretsKept.value.clientSecret)
-const accessHint = computed(() => {
-  const key = server.value ? mcpAccessHint(server.value.status, form.value.shared, fullAccess.value) : null
-  return key ? t(key) : null
-})
 
 // --- Watchers ---
 // the values count as unchanged once they are loaded
@@ -199,6 +204,8 @@ watch(secretsKept, (kept) => {
 // --- Lifecycle hooks ---
 onMounted(() => {
   void loadLocaleMessages('mcp', mergeLocaleMessage)
+  // the names of the access values
+  void loadLocaleMessages('assistant-access', mergeLocaleMessage)
   void load()
 })
 
@@ -233,15 +240,6 @@ async function load() {
   }
 }
 
-async function loadFullAccess() {
-  try {
-    fullAccess.value = await getFullAccess()
-  } catch (err) {
-    fullAccess.value = null
-    console.error('Failed to load the assistant access:', err)
-  }
-}
-
 async function save() {
   const values = form.value
   if (!loaded.value || saving) return
@@ -265,7 +263,7 @@ async function save() {
       await showAlertDialog(t('mcp.edit.idExists', { id: escapeHtml(id) }), t('mcp.edit.saveFailed'))
       return
     }
-    await putMcpServer(id, toMcpServerUpdate(values))
+    await putMcpServer(id, toMcpServerUpdate(values, server.value))
     dirty.value = false
     void showToast(t('mcp.edit.saved', { id: escapeHtml(id) }))
     props.f7router.back('/settings/mcp-servers/', { force: true })

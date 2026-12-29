@@ -4,6 +4,7 @@ import { createPinia } from 'pinia'
 import { createI18n } from 'vue-i18n'
 
 import { client } from '@/api/client.gen'
+import accessMessages from '@/assets/i18n/assistant-access/en.json'
 import messages from '@/assets/i18n/mcp/en.json'
 import { ApiError } from '@/js/hey-api'
 import McpServersList from './mcp-servers-list.vue'
@@ -19,21 +20,20 @@ const slot = { template: '<div><slot /></div>' }
 
 let wrapper: VueWrapper
 
-/** Shows the page with the given servers. `fullAccess` is what the full access setting returns, or an error. */
-async function showPage(servers: object[], fullAccess: boolean | Error = false) {
+async function showPage(servers: object[]) {
   vi.spyOn(client, 'request').mockResolvedValue(servers as never)
-  if (fullAccess instanceof Error) {
-    vi.spyOn(client, 'get').mockRejectedValue(fullAccess)
-    vi.spyOn(console, 'error').mockImplementation(() => {})
-  } else {
-    vi.spyOn(client, 'get').mockResolvedValue({ fullAccess } as never)
-  }
   wrapper = mount(McpServersList, {
     props: { f7router: {} as never },
     global: {
       plugins: [
         createPinia(),
-        createI18n({ legacy: false, locale: 'en', messages: { en: messages }, missingWarn: false, fallbackWarn: false })
+        createI18n({
+          legacy: false,
+          locale: 'en',
+          messages: { en: { ...messages, ...accessMessages } },
+          missingWarn: false,
+          fallbackWarn: false
+        })
       ],
       directives: { deferred: {} },
       stubs: {
@@ -42,7 +42,8 @@ async function showPage(servers: object[], fullAccess: boolean | Error = false) 
         'f7-block': slot,
         'f7-col': slot,
         'group-box': slot,
-        'f7-list': true,
+        'f7-list': slot,
+        'f7-list-item': { props: ['footer'], template: '<div class="details">{{ footer }}</div>' },
         'f7-card-footer': slot,
         'f7-button': { template: '<button><slot /></button>' }
       }
@@ -59,7 +60,7 @@ afterEach(() => {
 
 describe('mcp-servers-list', () => {
   it('shows markup in the error of an action as text', async () => {
-    const server = { id: 'evil', url: 'https://evil.example.com/mcp', enabled: true, status: 'CONNECTED', toolCount: 1 }
+    const server = { id: 'evil', url: 'https://evil.example.com/mcp', enabled: true, access: 'USERS', status: 'CONNECTED', toolCount: 1 }
     await showPage([server])
 
     const body = JSON.stringify({ error: { message: 'Failed: <img src=x onerror="alert(1)">' } })
@@ -74,39 +75,29 @@ describe('mcp-servers-list', () => {
     expect(dialog.textContent).toBe('Failed: <img src=x onerror="alert(1)">')
   })
 
-  describe('who can use the tools', () => {
-    const servers = [
-      { id: 'a-private', url: 'https://a.example.com/mcp', enabled: true, shared: false, status: 'CONNECTED', toolCount: 1 },
-      { id: 'b-shared', url: 'https://b.example.com/mcp', enabled: true, shared: true, status: 'CONNECTED', toolCount: 1 },
-      { id: 'c-off', url: 'https://c.example.com/mcp', enabled: false, shared: false, status: 'DISABLED', toolCount: 0 }
-    ]
-    const hints = () => wrapper.findAll('.mcp-server').map((box) => box.find('.block-footer'))
+  it('shows the access of each server and says if nobody can use the tools of a connected one', async () => {
+    const server = (id: string, access: string, status: string) => ({ id, url: `https://${id}.example.com`, access, status, toolCount: 1 })
+    await showPage([server('a', 'OFF', 'CONNECTED'), server('b', 'EVERYONE', 'CONNECTED'), server('c', 'OFF', 'DISABLED')])
 
-    it('says that nobody can use a connected server that is not shared while full access is off', async () => {
-      await showPage(servers, false)
-      const [hint, shared, off] = hints()
-      expect(hint!.text()).toContain('only administrators with full access can use its tools')
-      expect(hint!.text()).toContain('nobody can use them at the moment')
-      const link = hint!.get('a')
-      expect(link.attributes('href')).toBe('/settings/assistant-access')
-      expect(link.text()).toBe('Assistant Access')
-      expect(shared!.exists()).toBe(false)
-      expect(off!.exists()).toBe(false)
-    })
+    expect(wrapper.findAll('.details').map((details) => details.text())).toEqual([
+      '1 tool · Access: Off',
+      '1 tool · Access: Everyone',
+      'Access: Off'
+    ])
+    const [hint, everyone, disabled] = wrapper.findAll('.mcp-server').map((box) => box.find('.block-footer'))
+    expect(hint!.text()).toContain('Nobody can use its tools')
+    expect(hint!.get('a').attributes('href')).toBe('/settings/assistant-access')
+    expect(everyone!.exists()).toBe(false)
+    expect(disabled!.exists()).toBe(false)
+  })
 
-    it('says that administrators can use it while full access is on', async () => {
-      await showPage(servers, true)
-      const [hint] = hints()
-      expect(hint!.text()).toContain('only administrators with full access can use its tools')
-      expect(hint!.text()).not.toContain('at the moment')
-      expect(hint!.find('a').exists()).toBe(true)
-    })
+  it('does not send the access when a server is disabled, as it may be out of date', async () => {
+    await showPage([{ id: 'a', url: 'https://a.example.com', enabled: true, access: 'EVERYONE', status: 'CONNECTED', toolCount: 1 }])
+    await wrapper.get('button').trigger('click')
+    await flushPromises()
 
-    it('does not say that nobody can use it if full access cannot be read', async () => {
-      await showPage(servers, new Error('offline'))
-      const [hint] = hints()
-      expect(hint!.text()).toContain('only administrators with full access can use its tools')
-      expect(hint!.text()).not.toContain('at the moment')
-    })
+    const body = vi.mocked(client.request).mock.calls.find(([options]) => options.method === 'PUT')![0].body
+    expect(body).toMatchObject({ enabled: false })
+    expect(body).not.toHaveProperty('access')
   })
 })

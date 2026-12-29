@@ -27,8 +27,8 @@
               {{ t(`mcp.status.${server.status}`) }}
             </f7-badge>
           </template>
-          <f7-block-footer v-if="accessHint(server)" class="padding-horizontal">
-            {{ accessHint(server) }}
+          <f7-block-footer v-if="isUnusedMcpServer(server.status, server.access)" class="padding-horizontal">
+            {{ t('mcp.access.nobody') }}
             <f7-link :href="ASSISTANT_ACCESS_PATH">
               {{ t('mcp.access.link') }}
             </f7-link>
@@ -86,7 +86,7 @@ import { useI18n } from 'vue-i18n'
 import EmptyStatePlaceholder from '@/components/empty-state-placeholder.vue'
 import { showAlertDialog, showConfirmDialog, showToast } from '@/js/dialog-promises'
 import { loadLocaleMessages } from '@/js/i18n'
-import { ASSISTANT_ACCESS_PATH, getFullAccess } from '@/js/openhab/assistant-access'
+import { ASSISTANT_ACCESS_PATH } from '@/js/openhab/assistant-access'
 import {
   MCP_LOGIN_CHANNEL,
   type McpLoginMessage,
@@ -95,8 +95,8 @@ import {
   canLogIn,
   deleteMcpServer,
   getMcpServers,
+  isUnusedMcpServer,
   logOutOfMcpServer,
-  mcpAccessHint,
   mcpErrorMessage,
   mcpServerUpdate,
   openMcpLogin,
@@ -120,8 +120,6 @@ const ready = ref<boolean>(false)
 const loadError = ref<string | null>(null)
 const servers = ref<McpServer[]>([])
 const busy = ref<string | null>(null)
-// null while it is not known
-const fullAccess = ref<boolean | null>(null)
 
 let loading = false
 let reloadWhenLoaded = false
@@ -131,6 +129,8 @@ let loginChannel: BroadcastChannel | null = null
 // --- Lifecycle hooks ---
 onMounted(() => {
   void loadLocaleMessages('mcp', mergeLocaleMessage)
+  // the names of the access values
+  void loadLocaleMessages('assistant-access', mergeLocaleMessage)
   if (typeof BroadcastChannel !== 'undefined') {
     loginChannel = new BroadcastChannel(MCP_LOGIN_CHANNEL)
     loginChannel.onmessage = (event: MessageEvent<McpLoginMessage>) => onLoginFinished(event.data)
@@ -146,7 +146,6 @@ onUnmounted(() => {
 // --- Methods ---
 function onPageAfterIn() {
   void load()
-  void loadFullAccess()
   stopPolling()
   pollTimer = setInterval(() => void load(), POLL_INTERVAL_MS)
 }
@@ -184,15 +183,6 @@ async function load() {
   }
 }
 
-async function loadFullAccess() {
-  try {
-    fullAccess.value = await getFullAccess()
-  } catch (err) {
-    fullAccess.value = null
-    console.error('Failed to load the assistant access:', err)
-  }
-}
-
 function onLoginFinished(message: McpLoginMessage) {
   void load()
   if (message?.ok && message.serverId) void showToast(t('mcp.servers.loggedIn', { id: escapeHtml(message.serverId) }))
@@ -216,14 +206,9 @@ function statusColor(status: McpServerStatus): string {
 function details(server: McpServer): string {
   const parts: string[] = []
   if (server.status === 'CONNECTED') parts.push(t('mcp.servers.toolCount', server.toolCount))
-  if (server.shared) parts.push(t('mcp.servers.shared'))
+  parts.push(t('mcp.servers.access', { access: t(`access.value.${server.access}`) }))
   if (server.alwaysConfirm) parts.push(t('mcp.servers.alwaysConfirm'))
   return parts.join(' · ')
-}
-
-function accessHint(server: McpServer): string | null {
-  const key = mcpAccessHint(server.status, server.shared, fullAccess.value)
-  return key ? t(key) : null
 }
 
 async function run(server: McpServer, action: () => Promise<unknown>) {

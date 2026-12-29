@@ -1,5 +1,5 @@
 <template>
-  <f7-page @page:afterin="load">
+  <f7-page class="assistant-access-page" @page:afterin="load">
     <f7-navbar>
       <oh-nav-content :title="t('access.title')" back-link="Settings" back-link-url="/settings/" :f7router />
     </f7-navbar>
@@ -8,17 +8,68 @@
       <f7-col>
         <f7-block-footer class="padding-horizontal">
           {{ t('access.description') }}
+          <div v-for="access in accessValues()" :key="access" class="legend">
+            <b>{{ t(`access.value.${access}`) }}:</b> {{ t(`access.legend.${access}`) }}
+            <f7-link v-if="access === 'EVERYONE'" :href="API_SECURITY_PATH">{{ t('access.apiSecurity') }}</f7-link>
+          </div>
         </f7-block-footer>
         <f7-block-footer v-if="loadError" class="padding-horizontal text-color-red">
           {{ t('access.loadFailed', { message: loadError }) }}
         </f7-block-footer>
 
         <template v-if="ready">
-          <group-box :title="t('access.full.title')">
+          <group-box v-for="[section, sectionGroups] in sections" :key="section" :title="section || t('access.groups.core')">
             <f7-list>
-              <f7-list-item :title="t('access.full.title')" :footer="fullAccess ? t('access.full.on') : t('access.full.off')">
+              <f7-list-item v-for="group in sectionGroups" :key="group.uid" :title="group.label">
+                <template #footer>
+                  <div>{{ group.description }}</div>
+                  <f7-link v-if="group.tools.length" :aria-expanded="opened.has(group.uid)" @click="toggleTools(group)">
+                    {{ opened.has(group.uid) ? t('access.tools.hide') : t('access.tools.show', { count: group.tools.length }) }}
+                  </f7-link>
+                </template>
                 <template #after>
-                  <f7-toggle :key="revision" :checked="fullAccess" :disabled="busy" @toggle:change="changeFullAccess" />
+                  <div class="input input-dropdown">
+                    <select
+                      :key="revision"
+                      :aria-label="group.label"
+                      :value="group.access"
+                      :disabled="busy"
+                      @change="changeGroup(group, $event)">
+                      <option v-for="access in accessValues(group)" :key="access" :value="access">
+                        {{ t(`access.value.${access}`) }}
+                      </option>
+                    </select>
+                  </div>
+                </template>
+                <template v-if="opened.has(group.uid) && group.tools.length" #root-end>
+                  <f7-block-footer v-if="group.toolAccess && group.access === 'OFF'" class="padding-horizontal">
+                    {{ t('access.rules.off') }}
+                  </f7-block-footer>
+                  <f7-list class="tools">
+                    <f7-list-item
+                      v-for="tool in group.tools"
+                      :key="tool.uid"
+                      :title="tool.label"
+                      :after="group.toolAccess && !editableTools.has(tool.uid) ? ownAccess(group, tool) : undefined">
+                      <template v-if="group.toolAccess && editableTools.has(tool.uid)" #after>
+                        <div class="input input-dropdown">
+                          <select
+                            :key="revision"
+                            :aria-label="tool.label"
+                            :value="tool.access ?? ''"
+                            :disabled="busy"
+                            @change="changeRule(tool, $event)">
+                            <option value="">
+                              {{ defaultAccess(group) }}
+                            </option>
+                            <option v-for="access in accessValues()" :key="access" :value="access">
+                              {{ t(`access.value.${access}`) }}
+                            </option>
+                          </select>
+                        </div>
+                      </template>
+                    </f7-list-item>
+                  </f7-list>
                 </template>
               </f7-list-item>
             </f7-list>
@@ -57,8 +108,26 @@
   </f7-page>
 </template>
 
+<style lang="stylus">
+.assistant-access-page
+  .legend
+    margin-top 4px
+  .item-title
+    white-space normal
+  .item-footer .link
+    margin-top 4px
+  .item-after .input:after
+    display none
+  .item-after select
+    padding-right 20px
+    text-align-last right
+    color var(--f7-text-color)
+  .tools
+    margin 0
+</style>
+
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import type { Router } from 'framework7'
 import { useI18n } from 'vue-i18n'
 
@@ -68,14 +137,25 @@ import {
   type AssignableUser,
   type AudioSourceUser,
   type AudioSourceUsers,
+  type GroupTool,
+  type ToolAccess,
+  type ToolGroup,
+  accessQuestion,
+  accessValues,
   adminSources,
+  canSetRuleAccess,
   getAudioSourceUsers,
-  getFullAccess,
+  getToolGroups,
   setAudioSourceUser,
-  setFullAccess
+  setRuleAccess,
+  setToolGroupAccess,
+  toolRuleUID
 } from '@/js/openhab/assistant-access'
 import { mcpErrorMessage } from '@/js/openhab/mcp'
 import { escapeHtml } from '@/pages/list-helpers'
+
+// --- Constants/Store/Types ---
+const API_SECURITY_PATH = '/settings/services/org.openhab.restauth'
 
 const { t, mergeLocaleMessage } = useI18n({ useScope: 'local' })
 
@@ -88,10 +168,24 @@ defineProps<{
 const ready = ref<boolean>(false)
 const loadError = ref<string | null>(null)
 const busy = ref<boolean>(false)
-const fullAccess = ref<boolean>(false)
+const groups = ref<ToolGroup[]>([])
+// UIDs of the groups whose tools are shown
+const opened = ref<Set<string>>(new Set())
+// UIDs of the tools whose own access can be changed
+const editableTools = ref<Set<string>>(new Set())
 const audio = ref<AudioSourceUsers>({ sources: [], users: [] })
 // Framework7 inputs keep what was clicked, so they are created again to show the stored values after a cancel
 const revision = ref<number>(0)
+
+// --- Computed ---
+const sections = computed(() => {
+  const result = new Map<string, ToolGroup[]>()
+  for (const group of groups.value) {
+    const section = group.section ?? ''
+    result.set(section, [...(result.get(section) ?? []), group])
+  }
+  return result
+})
 
 // --- Lifecycle hooks ---
 onMounted(() => void loadLocaleMessages('assistant-access', mergeLocaleMessage))
@@ -99,8 +193,9 @@ onMounted(() => void loadLocaleMessages('assistant-access', mergeLocaleMessage))
 // --- Methods ---
 async function load() {
   try {
-    const [full, sources] = await Promise.all([getFullAccess(), getAudioSourceUsers()])
-    fullAccess.value = full
+    const [toolGroups, sources] = await Promise.all([getToolGroups(), getAudioSourceUsers()])
+    await loadEditableTools(toolGroups.filter((group) => opened.value.has(group.uid)))
+    groups.value = toolGroups
     audio.value = sources
     loadError.value = null
     ready.value = true
@@ -112,15 +207,42 @@ async function load() {
   revision.value++
 }
 
+async function loadEditableTools(shown: ToolGroup[]) {
+  const tools = shown.filter((group) => group.toolAccess).flatMap((group) => group.tools)
+  await Promise.all(
+    tools.map(async (tool) => {
+      const ruleUID = toolRuleUID(tool)
+      // a rule that cannot be read cannot be changed either
+      const editable = ruleUID !== null && (await canSetRuleAccess(ruleUID).catch(() => false))
+      if (editable) editableTools.value.add(tool.uid)
+      else editableTools.value.delete(tool.uid)
+    })
+  )
+}
+
+function toggleTools(group: ToolGroup) {
+  if (opened.value.delete(group.uid)) return
+  opened.value.add(group.uid)
+  void loadEditableTools([group])
+}
+
+function defaultAccess(group: ToolGroup): string {
+  return t('access.value.default', { access: t(`access.value.${group.access}`) })
+}
+
+function ownAccess(group: ToolGroup, tool: GroupTool): string {
+  return tool.access ? t(`access.value.${tool.access}`) : defaultAccess(group)
+}
+
 function findUser(name: string): AssignableUser | undefined {
   return audio.value.users.find((user) => user.name === name)
 }
 
-async function save(confirmed: () => Promise<boolean>, action: () => Promise<void>) {
+async function save(confirmed: (() => Promise<boolean>) | null, action: () => Promise<void>) {
   if (busy.value) return
   busy.value = true
   try {
-    if (await confirmed()) await action()
+    if (!confirmed || (await confirmed())) await action()
   } catch (err) {
     await showAlertDialog(escapeHtml(await mcpErrorMessage(err)), t('access.saveFailed'))
   } finally {
@@ -129,19 +251,33 @@ async function save(confirmed: () => Promise<boolean>, action: () => Promise<voi
   }
 }
 
-function changeFullAccess(value: boolean) {
-  if (value === fullAccess.value) return
+function changeGroup(group: ToolGroup, event: Event) {
+  const access = (event.target as HTMLSelectElement).value as ToolAccess
   void save(
     async () => {
-      if (!value) return true
-      // another administrator may have assigned a user since the page was opened
-      const sources = adminSources(await getAudioSourceUsers()).map((source) => escapeHtml(source.label))
-      const parts = [t('access.full.confirm')]
-      if (sources.length) parts.push(t('access.full.confirmSources', { sources: sources.join(', ') }))
-      return showConfirmDialog(parts.join('<br><br>'), t('access.full.title'))
+      const question = accessQuestion(group, access)
+      if (!question) return true
+      const parts = [t(question)]
+      if (group.administratorsOnly) {
+        parts.push(escapeHtml(group.description))
+        // another administrator may have assigned a user since the page was opened
+        const sources = adminSources(await getAudioSourceUsers()).map((source) => escapeHtml(source.label))
+        if (sources.length) parts.push(t('access.confirm.sources', { sources: sources.join(', ') }))
+      }
+      const title = t('access.confirm.title', { group: escapeHtml(group.label), access: t(`access.value.${access}`) })
+      return showConfirmDialog(parts.join('<br><br>'), title)
     },
-    async () => setFullAccess(value)
+    async () => setToolGroupAccess(group.uid, access)
   )
+}
+
+function changeRule(tool: GroupTool, event: Event) {
+  const access = (event.target as HTMLSelectElement).value as ToolAccess | ''
+  const ruleUID = toolRuleUID(tool)
+  if (ruleUID === null) return
+  void save(null, async () => {
+    if (!(await setRuleAccess(ruleUID, access || null))) throw new Error(t('access.rules.notEditable'))
+  })
 }
 
 function changeUser(source: AudioSourceUser, name: string) {

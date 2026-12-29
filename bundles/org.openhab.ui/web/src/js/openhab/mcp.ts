@@ -5,6 +5,7 @@
  */
 import { client } from '@/api/client.gen'
 import { ApiError, getErrorMessage } from '@/js/hey-api'
+import type { ToolAccess } from '@/js/openhab/assistant-access'
 
 export type McpServerStatus = 'DISABLED' | 'CONNECTING' | 'CONNECTED' | 'LOGIN_REQUIRED' | 'ERROR'
 
@@ -13,7 +14,8 @@ export interface McpServer {
   id: string
   url: string
   enabled: boolean
-  shared: boolean
+  /** Who may use the tools of the server. */
+  access: ToolAccess
   alwaysConfirm: boolean
   clientId?: string | null
   /** A static access token is stored. The token itself is never returned. */
@@ -34,7 +36,8 @@ export interface McpServer {
 export interface McpServerUpdate {
   url: string
   enabled: boolean
-  shared: boolean
+  /** Who may use the tools of the server. Without it, an existing server keeps its access. */
+  access?: ToolAccess
   alwaysConfirm: boolean
   clientId: string | null
   token: string | null
@@ -62,7 +65,7 @@ export interface McpServerForm {
   id: string
   url: string
   enabled: boolean
-  shared: boolean
+  access: ToolAccess
   alwaysConfirm: boolean
   clientId: string
   token: string
@@ -198,19 +201,9 @@ export function canLogIn(server: McpServer): boolean {
   return server.status === 'LOGIN_REQUIRED' || server.status === 'ERROR' || (server.status === 'CONNECTED' && server.loggedIn)
 }
 
-/**
- * Returns the key of the text that says who can use the tools of a server, or null if there is nothing to say.
- * The tools of a connected server that is not shared are only offered to administrators while full access is on.
- *
- * @param fullAccess whether full access for administrators is on, or null if that could not be read
- */
-export function mcpAccessHint(
-  status: McpServerStatus,
-  shared: boolean,
-  fullAccess: boolean | null
-): 'mcp.access.adminsOnly' | 'mcp.access.nobody' | null {
-  if (status !== 'CONNECTED' || shared) return null
-  return fullAccess === false ? 'mcp.access.nobody' : 'mcp.access.adminsOnly'
+/** Whether a server is connected for nothing, as nobody may use its tools. */
+export function isUnusedMcpServer(status: McpServerStatus, access: ToolAccess): boolean {
+  return status === 'CONNECTED' && access === 'OFF'
 }
 
 export function isValidMcpServerId(id: string): boolean {
@@ -236,7 +229,7 @@ export function mcpServerForm(server?: McpServer): McpServerForm {
     id: server?.id ?? '',
     url: server?.url ?? '',
     enabled: server?.enabled ?? true,
-    shared: server?.shared ?? false,
+    access: server?.access ?? 'ADMINISTRATORS',
     alwaysConfirm: server?.alwaysConfirm ?? false,
     clientId: server?.clientId ?? '',
     token: '',
@@ -263,11 +256,17 @@ export function secretUpdate(input: string, remove: boolean): string | null {
   return input.trim() || null
 }
 
-export function toMcpServerUpdate(form: McpServerForm): McpServerUpdate {
+/**
+ * Returns the update that saves the form.
+ *
+ * @param server the server as it was loaded, or nothing for a new one. An unchanged access is left out, as it may have
+ *          been changed on the Assistant Access page since.
+ */
+export function toMcpServerUpdate(form: McpServerForm, server?: McpServer | null): McpServerUpdate {
   return {
     url: form.url.trim(),
     enabled: form.enabled,
-    shared: form.shared,
+    ...(form.access !== server?.access ? { access: form.access } : {}),
     alwaysConfirm: form.alwaysConfirm,
     clientId: form.clientId.trim() || null,
     token: secretUpdate(form.token, form.removeToken),
@@ -277,13 +276,12 @@ export function toMcpServerUpdate(form: McpServerForm): McpServerUpdate {
 
 /**
  * Returns the update that keeps a server as it is, apart from the given changes. The URL and client id are sent
- * unchanged, as changing them logs the server out.
+ * unchanged, as changing them logs the server out. The access is left out, which keeps the stored one.
  */
 export function mcpServerUpdate(server: McpServer, changes: Partial<Pick<McpServerUpdate, 'enabled'>> = {}): McpServerUpdate {
   return {
     url: server.url,
     enabled: server.enabled,
-    shared: server.shared,
     alwaysConfirm: server.alwaysConfirm,
     clientId: server.clientId ?? null,
     token: null,
