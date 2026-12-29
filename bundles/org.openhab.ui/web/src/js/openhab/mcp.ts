@@ -239,15 +239,25 @@ export function mcpServerForm(server?: McpServer): McpServerForm {
   }
 }
 
+/** Whether the URL still leads to the same scheme, host and port. An incomplete one counts as unchanged. */
+function sameOrigin(server: McpServer, form: McpServerForm): boolean {
+  const url = form.url.trim()
+  return !isHttpUrl(url) || new URL(url).origin === new URL(server.url).origin
+}
+
+/** Whether saving the form gives the tools back to administrators only, as they are the ones of another server now. */
+export function accessReset(server: McpServer, form: McpServerForm): boolean {
+  return !sameOrigin(server, form) && form.access === server.access && (form.access === 'USERS' || form.access === 'EVERYONE')
+}
+
 /**
  * Returns which stored secrets core keeps when the form is saved. It drops both when the scheme, host or port of the URL
  * changes, and the client secret when the client id changes. An incomplete URL counts as unchanged.
  */
 export function storedSecretsKept(server: McpServer, form: McpServerForm): { token: boolean; clientSecret: boolean } {
-  const url = form.url.trim()
-  const sameOrigin = !isHttpUrl(url) || new URL(url).origin === new URL(server.url).origin
+  const kept = sameOrigin(server, form)
   const sameClient = form.clientId.trim() === (server.clientId ?? '')
-  return { token: sameOrigin && server.tokenSet, clientSecret: sameOrigin && sameClient && server.clientSecretSet }
+  return { token: kept && server.tokenSet, clientSecret: kept && sameClient && server.clientSecretSet }
 }
 
 /** Returns the value to send for a write-only secret: null keeps the stored value, an empty string removes it. */
@@ -260,7 +270,7 @@ export function secretUpdate(input: string, remove: boolean): string | null {
  * Returns the update that saves the form.
  *
  * @param server the server as it was loaded, or nothing for a new one. An unchanged access is left out, as it may have
- *          been changed on the Assistant Access page since.
+ *          been changed on the AI Tool Permissions page since.
  */
 export function toMcpServerUpdate(form: McpServerForm, server?: McpServer | null): McpServerUpdate {
   return {

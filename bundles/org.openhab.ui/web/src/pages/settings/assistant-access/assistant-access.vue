@@ -258,8 +258,9 @@ function changeGroup(group: ToolGroup, event: Event) {
       const question = accessQuestion(group, access)
       if (!question) return true
       const parts = [t(question)]
-      if (group.administratorsOnly) {
-        parts.push(escapeHtml(group.description))
+      if (group.administratorsOnly) parts.push(escapeHtml(group.description))
+      // administrators, and so their microphones, already had any other access
+      if (group.access === 'OFF') {
         // another administrator may have assigned a user since the page was opened
         const sources = adminSources(await getAudioSourceUsers()).map((source) => escapeHtml(source.label))
         if (sources.length) parts.push(t('access.confirm.sources', { sources: sources.join(', ') }))

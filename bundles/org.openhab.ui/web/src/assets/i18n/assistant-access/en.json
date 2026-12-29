@@ -1,5 +1,5 @@
 {
-  "access.title": "Assistant Access",
+  "access.title": "AI Tool Permissions",
   "access.description": "Choose who can use what in chat, by voice and through MCP clients.",
   "access.legend.OFF": "Nobody.",
   "access.legend.EVERYONE": "All users. While \"Implicit User Role\" is on, also requests without a login.",

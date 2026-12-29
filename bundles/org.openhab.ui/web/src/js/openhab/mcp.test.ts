@@ -6,6 +6,7 @@ import {
   MCP_LOGIN_CHANNEL,
   MCP_SERVER_ID_PATTERN,
   type McpServer,
+  accessReset,
   announceMcpLogin,
   canLogIn,
   isHttpUrl,
@@ -172,6 +173,17 @@ describe('isUnusedMcpServer', () => {
     expect(isUnusedMcpServer('CONNECTED', 'ADMINISTRATORS')).toBe(false)
     expect(isUnusedMcpServer('DISABLED', 'OFF')).toBe(false)
     expect(isUnusedMcpServer('ERROR', 'OFF')).toBe(false)
+  })
+})
+
+describe('accessReset', () => {
+  it('is true if a server that others may use moves to another host', () => {
+    const reset = (changes: object) => accessReset(server, { ...mcpServerForm(server), ...changes })
+    expect(reset({})).toBe(false)
+    expect(reset({ url: 'https://example.com/mcp' })).toBe(true)
+    expect(reset({ url: 'https://example.com/mcp', access: 'EVERYONE' })).toBe(false)
+    const off = { ...server, access: 'OFF' as const }
+    expect(accessReset(off, { ...mcpServerForm(off), url: 'https://example.com/mcp' })).toBe(false)
   })
 })
 

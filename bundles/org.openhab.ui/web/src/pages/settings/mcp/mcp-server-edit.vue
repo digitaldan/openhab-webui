@@ -58,7 +58,7 @@
             <f7-list-input
               type="select"
               :label="t('mcp.edit.access')"
-              :info="t('mcp.edit.accessInfo')"
+              :info="t(server && accessReset(server, form) ? 'mcp.edit.accessReset' : 'mcp.edit.accessInfo')"
               :value="form.access"
               @input="form.access = $event.target.value">
               <option v-for="access in accessValues()" :key="access" :value="access">
@@ -147,6 +147,7 @@ import {
   MCP_SERVER_ID_PATTERN,
   type McpServer,
   type McpServerForm,
+  accessReset,
   deleteMcpServer,
   getMcpServer,
   isHttpUrl,

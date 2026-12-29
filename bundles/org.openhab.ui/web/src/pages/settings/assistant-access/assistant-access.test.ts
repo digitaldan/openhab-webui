@@ -200,6 +200,16 @@ describe('assistant-access', () => {
     expect(requests).toEqual([setAccess('rules', 'ADMINISTRATORS')])
   })
 
+  it('names the microphones of administrators only if they had no access before', async () => {
+    const group = groups.find((value) => value.uid === 'unshared-items')!
+    await choose('unshared-items', 'EVERYONE')
+    expect(confirm.mock.calls[0]![0]).not.toContain('Kitchen &lt;b&gt;')
+    group.access = 'OFF'
+    await choose('unshared-items', 'OFF')
+    await choose('unshared-items', 'ADMINISTRATORS')
+    expect(confirm.mock.calls[1]![0]).toContain('Kitchen &lt;b&gt;')
+  })
+
   it('does not mention microphones if none has an administrator', async () => {
     kitchenUser = undefined
     await choose('rules', 'ADMINISTRATORS')
