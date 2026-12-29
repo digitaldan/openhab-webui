@@ -20,13 +20,15 @@ export interface GroupTool {
   effect: string
   /** The tool's own access. Core leaves the field out if the access of the group applies. */
   access?: ToolAccess | null
+  /** Whether the tool's own access can be set with `setToolAccess`. The one of a rule is in the rule. */
+  accessEditable?: boolean
 }
 
 export interface ToolGroup {
   uid: string
   label: string
   description: string
-  /** The name of the add-on that provides the group. Core leaves the field out for its own groups. */
+  /** The title of the box for the group, such as the name of its add-on. Core leaves it out for the general groups. */
   section?: string | null
   access: ToolAccess
   defaultAccess: ToolAccess
@@ -37,11 +39,14 @@ export interface ToolGroup {
   tools: GroupTool[]
 }
 
+/** The group of the rules that can be used as a tool. */
+export const RULE_GROUP = 'rule-tools'
+const THING_GROUP_PREFIX = 'thing-actions.'
 const RULE_TOOL_PREFIX = 'rule:'
 const RULE_TOOL_TRIGGER = 'core.ToolCallTrigger'
 
 /** Groups that let others do more than most administrators expect, so the page asks before more users get access. */
-const ASK_BEFORE_WIDER_ACCESS = ['unshared-items', 'thing-actions', 'rest-api'] as const
+const ASK_BEFORE_WIDER_ACCESS = ['unshared-items', 'rest-api'] as const
 
 export interface AudioSourceUser {
   id: string
@@ -83,6 +88,46 @@ export async function setToolGroupAccess(uid: string, access: ToolAccess): Promi
   })
 }
 
+/** Sets the access of a tool itself, or null to use the one of its group. */
+export async function setToolAccess(uid: string, access: ToolAccess | null): Promise<void> {
+  await client.request<{ 200: unknown }, unknown, true, 'data'>({
+    method: access ? 'PUT' : 'DELETE',
+    url: '/tools/{uid}/access',
+    path: { uid },
+    ...(access ? { body: access, bodySerializer: null, headers: { 'Content-Type': 'text/plain' } } : {}),
+    responseStyle: 'data',
+    throwOnError: true
+  })
+}
+
+/** Whether a group is for the actions of a Thing. */
+export function isThingGroup(group: ToolGroup): boolean {
+  return group.uid.startsWith(THING_GROUP_PREFIX)
+}
+
+export interface ToolGroupSection {
+  title: string | null
+  things: boolean
+  groups: ToolGroup[]
+}
+
+/** Returns the boxes to show: the general groups, the rules, the ones of add-ons, and the Things, as there can be many. */
+export function toolGroupSections(groups: ToolGroup[]): ToolGroupSection[] {
+  const sections = new Map<string | null, ToolGroupSection>()
+  for (const group of groups) {
+    const title = group.section ?? null
+    const section = sections.get(title) ?? { title, things: isThingGroup(group), groups: [] }
+    section.groups.push(group)
+    sections.set(title, section)
+  }
+  const position = (section: ToolGroupSection) => {
+    if (section.title === null) return 0
+    if (section.groups[0].uid === RULE_GROUP) return 1
+    return section.things ? 3 : 2
+  }
+  return [...sections.values()].sort((a, b) => position(a) - position(b))
+}
+
 /** Returns the values that can be chosen for a group, in the order they are offered. */
 export function accessValues(group?: ToolGroup): ToolAccess[] {
   return group?.administratorsOnly ? ['OFF', 'ADMINISTRATORS'] : ['OFF', 'EVERYONE', 'USERS', 'ADMINISTRATORS']
@@ -92,6 +137,7 @@ export function accessValues(group?: ToolGroup): ToolAccess[] {
 export function accessQuestion(group: ToolGroup, access: ToolAccess) {
   if (TOOL_ACCESS_VALUES.indexOf(access) <= TOOL_ACCESS_VALUES.indexOf(group.access)) return null
   if (group.administratorsOnly) return 'access.confirm.administratorsOnly'
+  if (isThingGroup(group)) return 'access.confirm.thing-actions'
   const uid = ASK_BEFORE_WIDER_ACCESS.find((value) => value === group.uid)
   return uid ? (`access.confirm.${uid}` as const) : null
 }

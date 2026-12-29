@@ -31,7 +31,7 @@ const stubs = {
   'f7-list-item': {
     props: ['title', 'after'],
     template: `<div class="item" :data-title="title">{{ title }} <span class="after">{{ after }}</span>
-      <slot name="footer" /><slot name="after" /><slot name="root-end" /></div>`
+      <slot /><slot name="footer" /><slot name="after" /><slot name="root-end" /></div>`
   },
   'f7-list-input': {
     props: ['label', 'value'],
@@ -53,6 +53,8 @@ const toolGroup = (uid: string, access: string, options: object = {}) => ({
 })
 const tool = (uid: string, access?: string) => ({ uid, label: `Tool ${uid}`, effect: 'CHANGE', ...(access ? { access } : {}) })
 
+const thingTool = (uid: string, access?: string) => ({ ...tool(uid, access), accessEditable: true })
+
 let wrapper: VueWrapper
 let requests: { method?: string; url: string; path?: unknown; body?: unknown }[]
 let kitchenUser: string | undefined
@@ -72,10 +74,23 @@ beforeEach(async () => {
     toolGroup('unshared-items', 'ADMINISTRATORS'),
     toolGroup('rules', 'OFF', { administratorsOnly: true, description: 'Change <i>rules</i>', tools: [tool('rule-list')] }),
     toolGroup('rule-tools', 'EVERYONE', {
+      section: 'Rules as tools',
       toolAccess: true,
       tools: [tool('rule:movie', 'USERS'), tool('rule:file'), tool('rule:lost', 'OFF')]
     }),
-    toolGroup('mcp.search', 'USERS', { label: 'search <b>', section: 'MCP Client' })
+    toolGroup('mcp.search', 'USERS', { label: 'search <b>', section: 'MCP Client' }),
+    toolGroup('thing-actions.a.router', 'OFF', {
+      label: 'Router',
+      section: 'Thing actions',
+      toolAccess: true,
+      tools: [thingTool('reboot')]
+    }),
+    toolGroup('thing-actions.a.phone', 'USERS', {
+      label: 'Phone',
+      section: 'Thing actions',
+      toolAccess: true,
+      tools: [thingTool('send'), thingTool('delete', 'ADMINISTRATORS')]
+    })
   ]
   const toolTrigger = (configuration: object) => ({ id: 'tool', type: 'core.ToolCallTrigger', configuration })
   rules = {
@@ -160,8 +175,10 @@ describe('assistant-access', () => {
   it('shows the groups of openHAB and of each add-on in their own box', () => {
     const boxes = wrapper.findAll('section').map((box) => [box.attributes('data-title'), box.findAll('select').length])
     expect(boxes).toEqual([
-      ['openHAB', 4],
+      ['openHAB', 3],
+      ['Rules as tools', 2],
       ['MCP Client', 1],
+      ['Thing actions', 1],
       ['Microphones', 3]
     ])
     expect(select('items').element.value).toBe('EVERYONE')
@@ -245,26 +262,23 @@ describe('assistant-access', () => {
   })
 
   describe('rules', () => {
-    it('shows the access of rules that cannot be edited or read as text', async () => {
-      await toggleTools('rule-tools')
+    it('shows the access of rules that cannot be edited or read as text', () => {
       expect(select('Tool rule:movie').element.value).toBe('USERS')
       expect(options('Tool rule:movie')).toEqual(['Default (Everyone)', 'Off', 'Everyone', 'Users', 'Administrators'])
       expect(item('Tool rule:file').find('select').exists()).toBe(false)
       expect(item('Tool rule:file').get('.after').text()).toBe('Default (Everyone)')
       expect(item('Tool rule:lost').find('select').exists()).toBe(false)
       expect(item('Tool rule:lost').get('.after').text()).toBe('Off')
-      expect(wrapper.text()).not.toContain('No rule can be used')
+      expect(wrapper.text()).not.toContain('None of these can be used')
     })
 
     it('says that no rule can be used while the group is off', async () => {
       groups[3]!.access = 'OFF'
       await choose('items', 'USERS')
-      await toggleTools('rule-tools')
-      expect(item('rule-tools').text()).toContain('No rule can be used')
+      expect(item('rule-tools').text()).toContain('None of these can be used')
     })
 
     it('changes only the access, in the rule as it is stored now', async () => {
-      await toggleTools('rule-tools')
       rules.movie!.name = 'Renamed meanwhile'
       const expected = structuredClone(rules.movie!)
       expected.triggers[1]!.configuration = { description: 'Starts a movie', access: 'ADMINISTRATORS' }
@@ -273,19 +287,61 @@ describe('assistant-access', () => {
     })
 
     it('removes the access for the default', async () => {
-      await toggleTools('rule-tools')
       await choose('Tool rule:movie', '')
       const { triggers } = requests[0]!.body as (typeof rules)[string]
       expect(triggers[1]!.configuration).toEqual({ description: 'Starts a movie' })
     })
 
     it('does not write a rule that can no longer be edited', async () => {
-      await toggleTools('rule-tools')
       rules.movie!.editable = false
       await choose('Tool rule:movie', 'EVERYONE')
       expect(requests).toEqual([])
       expect(alert.mock.calls[0]![0]).toContain('cannot be edited')
       expect(item('Tool rule:movie').find('select').exists()).toBe(false)
+    })
+  })
+
+  describe('Things', () => {
+    const boxes = () =>
+      wrapper
+        .get('section[data-title="Thing actions"]')
+        .findAll('select')
+        .map((box) => box.attributes('aria-label'))
+
+    it('shows only the ones in use until all are wanted', async () => {
+      expect(boxes()).toEqual(['Phone'])
+      const link = wrapper.get('.show-things')
+      expect(link.text()).toBe('Show all Things (2)')
+      await link.trigger('click')
+      expect(boxes()).toEqual(['Router', 'Phone'])
+      await link.trigger('click')
+      expect(boxes()).toEqual(['Phone'])
+    })
+
+    it('keeps a Thing in the list that was just turned off', async () => {
+      groups.find((group) => group.label === 'Phone')!.access = 'OFF'
+      await choose('Phone', 'OFF')
+      expect(requests).toEqual([setAccess('thing-actions.a.phone', 'OFF')])
+      expect(boxes()).toEqual(['Phone'])
+    })
+
+    it('asks before a Thing gets a wider access', async () => {
+      await wrapper.get('.show-things').trigger('click')
+      await choose('Router', 'ADMINISTRATORS')
+      expect(confirm.mock.calls[0]![0]).toContain('the actions of this Thing')
+      expect(confirm.mock.calls[0]![0]).toContain('Kitchen &lt;b&gt;')
+    })
+
+    it('sets and removes the access of an action', async () => {
+      await toggleTools('Phone')
+      expect(select('Tool send').element.value).toBe('')
+      expect(select('Tool delete').element.value).toBe('ADMINISTRATORS')
+      await choose('Tool send', 'EVERYONE')
+      await choose('Tool delete', '')
+      expect(requests).toEqual([
+        expect.objectContaining({ method: 'PUT', url: '/tools/{uid}/access', path: { uid: 'send' }, body: 'EVERYONE' }),
+        expect.objectContaining({ method: 'DELETE', url: '/tools/{uid}/access', path: { uid: 'delete' } })
+      ])
     })
   })
 

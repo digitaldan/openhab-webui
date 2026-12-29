@@ -18,9 +18,12 @@
         </f7-block-footer>
 
         <template v-if="ready">
-          <group-box v-for="[section, sectionGroups] in sections" :key="section" :title="section || t('access.groups.core')">
+          <group-box v-for="section in sections" :key="section.title ?? ''" :title="section.title ?? t('access.groups.core')">
+            <f7-block-footer v-if="section.things" class="padding-horizontal">
+              {{ t('access.things.description') }}
+            </f7-block-footer>
             <f7-list>
-              <f7-list-item v-for="group in sectionGroups" :key="group.uid" :title="group.label">
+              <f7-list-item v-for="group in shownGroups(section)" :key="group.uid" :title="group.label">
                 <template #footer>
                   <div>{{ group.description }}</div>
                   <f7-link v-if="group.tools.length" :aria-expanded="opened.has(group.uid)" @click="toggleTools(group)">
@@ -43,22 +46,22 @@
                 </template>
                 <template v-if="opened.has(group.uid) && group.tools.length" #root-end>
                   <f7-block-footer v-if="group.toolAccess && group.access === 'OFF'" class="padding-horizontal">
-                    {{ t('access.rules.off') }}
+                    {{ t('access.tools.off') }}
                   </f7-block-footer>
                   <f7-list class="tools">
                     <f7-list-item
                       v-for="tool in group.tools"
                       :key="tool.uid"
                       :title="tool.label"
-                      :after="group.toolAccess && !editableTools.has(tool.uid) ? ownAccess(group, tool) : undefined">
-                      <template v-if="group.toolAccess && editableTools.has(tool.uid)" #after>
+                      :after="group.toolAccess && !isEditable(tool) ? ownAccess(group, tool) : undefined">
+                      <template v-if="group.toolAccess && isEditable(tool)" #after>
                         <div class="input input-dropdown">
                           <select
                             :key="revision"
                             :aria-label="tool.label"
                             :value="tool.access ?? ''"
                             :disabled="busy"
-                            @change="changeRule(tool, $event)">
+                            @change="changeTool(tool, $event)">
                             <option value="">
                               {{ defaultAccess(group) }}
                             </option>
@@ -71,6 +74,11 @@
                     </f7-list-item>
                   </f7-list>
                 </template>
+              </f7-list-item>
+              <f7-list-item v-if="section.things && section.groups.some((group) => !usedThings.has(group.uid))">
+                <f7-link class="show-things" :aria-expanded="allThings" @click="allThings = !allThings">
+                  {{ allThings ? t('access.things.showUsed') : t('access.things.showAll', { count: section.groups.length }) }}
+                </f7-link>
               </f7-list-item>
             </f7-list>
           </group-box>
@@ -140,15 +148,20 @@ import {
   type GroupTool,
   type ToolAccess,
   type ToolGroup,
+  type ToolGroupSection,
+  RULE_GROUP,
   accessQuestion,
   accessValues,
   adminSources,
   canSetRuleAccess,
   getAudioSourceUsers,
   getToolGroups,
+  isThingGroup,
   setAudioSourceUser,
   setRuleAccess,
+  setToolAccess,
   setToolGroupAccess,
+  toolGroupSections,
   toolRuleUID
 } from '@/js/openhab/assistant-access'
 import { mcpErrorMessage } from '@/js/openhab/mcp'
@@ -170,22 +183,18 @@ const loadError = ref<string | null>(null)
 const busy = ref<boolean>(false)
 const groups = ref<ToolGroup[]>([])
 // UIDs of the groups whose tools are shown
-const opened = ref<Set<string>>(new Set())
-// UIDs of the tools whose own access can be changed
-const editableTools = ref<Set<string>>(new Set())
+const opened = ref<Set<string>>(new Set([RULE_GROUP]))
+// whether all Things are shown, and the UIDs of the groups of those that are shown anyway
+const allThings = ref<boolean>(false)
+const usedThings = ref<Set<string>>(new Set())
+// UIDs of the rules whose access can be changed
+const editableRules = ref<Set<string>>(new Set())
 const audio = ref<AudioSourceUsers>({ sources: [], users: [] })
 // Framework7 inputs keep what was clicked, so they are created again to show the stored values after a cancel
 const revision = ref<number>(0)
 
 // --- Computed ---
-const sections = computed(() => {
-  const result = new Map<string, ToolGroup[]>()
-  for (const group of groups.value) {
-    const section = group.section ?? ''
-    result.set(section, [...(result.get(section) ?? []), group])
-  }
-  return result
-})
+const sections = computed(() => toolGroupSections(groups.value))
 
 // --- Lifecycle hooks ---
 onMounted(() => void loadLocaleMessages('assistant-access', mergeLocaleMessage))
@@ -194,7 +203,9 @@ onMounted(() => void loadLocaleMessages('assistant-access', mergeLocaleMessage))
 async function load() {
   try {
     const [toolGroups, sources] = await Promise.all([getToolGroups(), getAudioSourceUsers()])
-    await loadEditableTools(toolGroups.filter((group) => opened.value.has(group.uid)))
+    await loadEditableRules(toolGroups.filter((group) => opened.value.has(group.uid)))
+    // a Thing that was just turned off stays where it is
+    for (const group of toolGroups) if (isThingGroup(group) && group.access !== 'OFF') usedThings.value.add(group.uid)
     groups.value = toolGroups
     audio.value = sources
     loadError.value = null
@@ -207,15 +218,16 @@ async function load() {
   revision.value++
 }
 
-async function loadEditableTools(shown: ToolGroup[]) {
+async function loadEditableRules(shown: ToolGroup[]) {
   const tools = shown.filter((group) => group.toolAccess).flatMap((group) => group.tools)
   await Promise.all(
     tools.map(async (tool) => {
       const ruleUID = toolRuleUID(tool)
+      if (ruleUID === null) return
       // a rule that cannot be read cannot be changed either
-      const editable = ruleUID !== null && (await canSetRuleAccess(ruleUID).catch(() => false))
-      if (editable) editableTools.value.add(tool.uid)
-      else editableTools.value.delete(tool.uid)
+      const editable = await canSetRuleAccess(ruleUID).catch(() => false)
+      if (editable) editableRules.value.add(tool.uid)
+      else editableRules.value.delete(tool.uid)
     })
   )
 }
@@ -223,7 +235,15 @@ async function loadEditableTools(shown: ToolGroup[]) {
 function toggleTools(group: ToolGroup) {
   if (opened.value.delete(group.uid)) return
   opened.value.add(group.uid)
-  void loadEditableTools([group])
+  void loadEditableRules([group])
+}
+
+function shownGroups(section: ToolGroupSection): ToolGroup[] {
+  return section.things && !allThings.value ? section.groups.filter((group) => usedThings.value.has(group.uid)) : section.groups
+}
+
+function isEditable(tool: GroupTool): boolean {
+  return !!tool.accessEditable || editableRules.value.has(tool.uid)
 }
 
 function defaultAccess(group: ToolGroup): string {
@@ -272,12 +292,12 @@ function changeGroup(group: ToolGroup, event: Event) {
   )
 }
 
-function changeRule(tool: GroupTool, event: Event) {
+function changeTool(tool: GroupTool, event: Event) {
   const access = (event.target as HTMLSelectElement).value as ToolAccess | ''
   const ruleUID = toolRuleUID(tool)
-  if (ruleUID === null) return
   void save(null, async () => {
-    if (!(await setRuleAccess(ruleUID, access || null))) throw new Error(t('access.rules.notEditable'))
+    if (tool.accessEditable) await setToolAccess(tool.uid, access || null)
+    else if (ruleUID !== null && !(await setRuleAccess(ruleUID, access || null))) throw new Error(t('access.rules.notEditable'))
   })
 }
 
