@@ -80,13 +80,35 @@ export default {
           }
         },
         () => {
-          // in case of error, maybe the SSE connection was closed by the add-ons change itself - try reloading to refresh
+          // in case of error, maybe the SSE connection was closed by the add-ons change itself, so its event is lost
           this.stopEventSource()
-          this.load()
+          this.reloadWhenAvailable()
         }
       )
     },
+    /**
+     * Reloads the add-ons once the REST API answers. It is gone for a moment while an add-on with REST endpoints is
+     * installed or removed.
+     */
+    reloadWhenAvailable() {
+      this.reloadTimeout = setTimeout(() => {
+        const timeout = this.reloadTimeout
+        this.$oh.api.get('/rest/').then(
+          () => {
+            // the page was left or loaded again meanwhile
+            if (this.reloadTimeout !== timeout) return
+            this.load()
+            f7.emit('addonChange', null)
+          },
+          () => {
+            if (this.reloadTimeout === timeout) this.reloadWhenAvailable()
+          }
+        )
+      }, 1000)
+    },
     stopEventSource() {
+      clearTimeout(this.reloadTimeout)
+      this.reloadTimeout = null
       this.$oh.sse.close(this.eventSource)
       this.eventSource = null
     }
