@@ -76,7 +76,7 @@
             icon-md="material:settings"
             popover-open="#chat-settings-popover">
             <!-- Settings Popover -->
-            <f7-popover id="chat-settings-popover" class="chat-settings-popover">
+            <f7-popover id="chat-settings-popover" class="chat-settings-popover" @popover:open="refreshLlmTools">
               <f7-list dividers>
                 <f7-list-item :title="t('chat.settingsTitle')">
                   <template #after>
@@ -103,7 +103,7 @@
                   checkbox
                   :title="tool.label || tool.id"
                   :subtitle="tool.description"
-                  :checked="(assistSelectedLlmTools ?? []).includes(tool.id)"
+                  :checked="!assistExcludedLlmTools.includes(tool.id)"
                   @change="toggleTool(tool.id)" />
               </f7-list>
             </f7-popover>
@@ -255,6 +255,7 @@ import ChatToolCall from '@/components/chat/chat-tool-call.vue'
 import ChatToolWidget from '@/components/chat/chat-tool-widget.vue'
 import ChatToolReturn from '@/components/chat/chat-tool-return.vue'
 import ChatWelcome from '@/components/chat/chat-welcome.vue'
+import { llmToolsToSend, toggleExcludedTool } from '@/components/chat/llm-tool-selection'
 
 const uiOptionsStore = useUIOptionsStore()
 
@@ -274,7 +275,7 @@ const messages = ref<api.Message[]>([])
 const messageText = ref('')
 const settingsOpened = ref(false)
 const llmTools = ref<api.LlmTool[]>([])
-const { assistSelectedLlmTools, assistShowGenericToolVisualisation } = storeToRefs(uiOptionsStore)
+const { assistExcludedLlmTools, assistShowGenericToolVisualisation } = storeToRefs(uiOptionsStore)
 
 let sseConnection: SSEConnection | null = null
 
@@ -292,7 +293,7 @@ const textareaRef = useTemplateRef<any>('messagebar')
 
 // Lifecycle
 onMounted(async () => {
-  await Promise.all([loadConversation(), loadLlmTools()])
+  await Promise.all([loadConversation(), refreshLlmTools()])
   startSSE()
   useStatesStore().startTrackingStates()
 
@@ -423,15 +424,21 @@ function openSettings() {
 
 /**
  * Load available LLM tools.
+ *
+ * @throws the error of the request
  */
-async function loadLlmTools() {
-  try {
-    const list = await api.getLlmTools()
-    llmTools.value = list ?? []
+async function loadLlmTools(): Promise<api.LlmTool[]> {
+  const tools = (await api.getLlmTools()) ?? []
+  llmTools.value = tools
+  return tools
+}
 
-    if (assistSelectedLlmTools.value === null) {
-      assistSelectedLlmTools.value = list?.map((t) => t.id) ?? []
-    }
+/**
+ * Update the listed LLM tools, or keep the current list if that fails.
+ */
+async function refreshLlmTools() {
+  try {
+    await loadLlmTools()
   } catch (err) {
     console.error('Failed to load LLM tools:', err)
   }
@@ -464,13 +471,7 @@ async function loadConversation() {
 }
 
 function toggleTool(id: string) {
-  if (assistSelectedLlmTools.value === null) assistSelectedLlmTools.value = []
-  const idx = assistSelectedLlmTools.value.indexOf(id)
-  if (idx >= 0) {
-    assistSelectedLlmTools.value.splice(idx, 1)
-  } else {
-    assistSelectedLlmTools.value.push(id)
-  }
+  assistExcludedLlmTools.value = toggleExcludedTool(assistExcludedLlmTools.value, id)
 }
 
 /**
@@ -487,19 +488,36 @@ async function sendMessage() {
 
   busy.value = true
 
-  // Use selected LLM tools (default all selected)
-  const toolsParam = assistSelectedLlmTools.value ?? []
+  let toolIds: string[] = []
+  if (assistExcludedLlmTools.value.length) {
+    try {
+      // Tools can be added at any time, and a tool missing from the list would count as turned off
+      toolIds = (await loadLlmTools()).map((tool) => tool.id)
+    } catch (err) {
+      console.error('Failed to load LLM tools:', err)
+      void showToast(t('chat.toolsLoadError'))
+      // The user may have typed on meanwhile
+      messageText.value = [text, messageText.value].filter(Boolean).join(' ')
+      busy.value = false
+      return
+    }
+  }
 
   try {
-    await api.interpretTextByDefaultInterpreter(
+    // Sent as JSON because the query parameter form drops an empty list, which must mean no tools
+    await api.interpretJson(
       {
-        body: text,
-        conversation: props.conversationId,
-        llmTools: toolsParam
+        interpretationRequest: {
+          text,
+          conversationId: props.conversationId,
+          llmTools: llmToolsToSend(toolIds, assistExcludedLlmTools.value)
+        }
       },
       { parseAs: 'text' }
     )
   } catch (err) {
+    // No answer will arrive that would end the busy state
+    busy.value = false
     void showToast(t('chat.errorMessage'))
     console.error('Failed to send text to interpreter:', err)
     await loadConversation()

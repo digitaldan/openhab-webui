@@ -3,7 +3,7 @@
     v-if="init"
     v-bind="f7params"
     :style="{
-      visibility: userStore.user || componentsStore.page('overview') || communicationFailureMsg ? '' : 'hidden'
+      visibility: userStore.user || componentsStore.page('overview') || communicationFailureMsg || onMcpOAuthCallbackPage ? '' : 'hidden'
     }">
     <!-- Left Panel -->
     <f7-panel
@@ -246,7 +246,7 @@
      a router bug incorrectly makes the preloaded page visible and hides the current page -->
     <!-- Diable iOS swipe back as it requires preloading previous page -->
     <f7-view
-      v-show="ready"
+      v-show="ready || (onMcpOAuthCallbackPage && !communicationFailureMsg)"
       url="/"
       :main="true"
       class="safe-areas"
@@ -510,6 +510,7 @@ import { hostInfo, hostTakesOver } from '@/js/host-bridge/bridge'
 import { sidebarMenuState } from '@/js/host-bridge/sidebar'
 import { getRoot } from '@/api'
 import { isUnauthorized } from '@/js/hey-api'
+import { isMcpOAuthCallbackPage } from '@/js/openhab/mcp'
 import { request } from 'framework7'
 
 const dayjsLocalesGlob = import.meta.glob('../node_modules/dayjs/esm/locale/*.js', { import: 'default' })
@@ -651,6 +652,10 @@ export default {
           },
           { $end: true }
         )
+    },
+    // This page tells the user to sign in first, so it is shown without a sign-in and before the data is loaded
+    onMcpOAuthCallbackPage() {
+      return isMcpOAuthCallbackPage(this.currentUrl.replace(/\?.*$/, ''))
     },
     serverDisplayUrl() {
       return window.location.origin
@@ -844,7 +849,8 @@ export default {
           return useSemanticsStore().loadSemantics(i18n)
         })
         .catch((err) => {
-          if (isUnauthorized(err)) {
+          // Signing in would replace the MCP login callback page, which tells the user what to do
+          if (isUnauthorized(err) && !isMcpOAuthCallbackPage()) {
             console.info('openHAB REST API implicit user role is disabled. Authorizing ...')
             this.authorize(false) // will redirect to auth page, redirecting back to Main UI triggers new load
           } else {
@@ -1067,6 +1073,9 @@ export default {
       } else if (this.currentPath.settings?.addons && navbarTitle()) {
         // The navbar title on these pages starts with "Configure ....", so don't add "Settings" in front of it
         title.unshift(navbarTitle())
+      } else if (this.currentPath.mcp) {
+        // The MCP login callback page has no navbar
+        title.unshift(this.$t('settings.ai-tools.title'))
       } else {
         // Get the 3rd level path object
         // Example: '/settings/things/[uid]' -> {key: '[uid]', '[uid]': {$end: true}}
@@ -1099,6 +1108,8 @@ export default {
           currentSection = 'Persistence'
         } else if (this.currentPath.settings?.sitemaps) {
           currentSection = 'Sitemaps'
+        } else if (this.currentPath.settings?.['ai-tools']) {
+          currentSection = this.$t('settings.ai-tools.title')
         }
         title.unshift(currentSection)
       }
@@ -1208,12 +1219,7 @@ export default {
           } else {
             // we're just not signed in
             const refreshToken = this.getRefreshToken()
-            this.loadData().then(() => {
-              if (!refreshToken && useRuntimeStore().apiEndpoint('ui') && !useComponentsStore().page('overview')) {
-                // as there is no overview page, assume the setup wizard hasn't run yet so launch it right away
-                this.authorize(true)
-              }
-            })
+            this.loadData().then(() => this.authorizeForSetupIfNeeded(refreshToken))
           }
         })
 

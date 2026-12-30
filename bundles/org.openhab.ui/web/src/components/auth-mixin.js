@@ -2,8 +2,11 @@ import { utils } from 'framework7'
 import { f7 } from 'framework7-vue'
 
 import { authorize, getAccessToken, setBasicCredentials, clearBasicCredentials, storeBasicCredentials } from '@/js/openhab/auth'
+import { isMcpOAuthCallbackPage } from '@/js/openhab/mcp'
 import { scheduleTokenRefresh, cancelTokenRefresh } from '@/js/openhab/token-refresh'
 
+import { useComponentsStore } from '@/js/stores/useComponentsStore'
+import { useRuntimeStore } from '@/js/stores/useRuntimeStore'
 import { useUserStore } from '@/js/stores/useUserStore'
 
 /** Expiry of the current access token, used to keep it after a failed refresh as long as it is valid. */
@@ -15,10 +18,24 @@ export default {
     getRefreshToken() {
       return localStorage.getItem('openhab.ui:refreshToken') || null
     },
+    /**
+     * Signs in to launch the setup wizard if nobody has signed in yet and there is no overview page, which means the
+     * setup has not run yet.
+     *
+     * @param {string|null} refreshToken the refresh token stored when the page was loaded
+     */
+    authorizeForSetupIfNeeded(refreshToken) {
+      // Signing in would lose the query parameters of the MCP login, and the callback page tells the user what to do
+      if (refreshToken || isMcpOAuthCallbackPage()) return
+      if (useRuntimeStore().apiEndpoint('ui') && !useComponentsStore().page('overview')) {
+        this.authorize(true)
+      }
+    },
     tryExchangeAuthorizationCode() {
       return new Promise((resolve, reject) => {
         const queryParams = utils.parseUrlQuery(window.location.href)
-        if (queryParams.code && queryParams.state) {
+        // The code and state on the MCP login callback page belong to that login, not to the sign-in to Main UI
+        if (queryParams.code && queryParams.state && !isMcpOAuthCallbackPage()) {
           const authState = sessionStorage.getItem('openhab.ui:authState')
           sessionStorage.removeItem('openhab.ui:authState')
           if (window.history) {

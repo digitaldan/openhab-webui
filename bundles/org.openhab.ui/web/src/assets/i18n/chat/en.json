@@ -9,6 +9,7 @@
   "chat.suggestion4": "Good morning!",
   "chat.suggestionHeader": "Try asking:",
   "chat.errorMessage": "An error occurred while sending the message.",
+  "chat.toolsLoadError": "The message was not sent because the list of tools could not be loaded. Try again.",
   "chat.loadError": "Could not load conversation history.",
   "chat.thinking": "openHAB is thinking...",
   "chat.clearChat": "Clear Conversation",

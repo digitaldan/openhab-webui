@@ -93,7 +93,15 @@ export const useUIOptionsStore = defineStore('uiOptions', () => {
   const dialogTriggerOnConnect = ref<boolean>(localStorage.getItem('openhab.ui:dialog.triggerOnLaunch') === 'true')
   const dialogWakeWord = ref<string>(localStorage.getItem('openhab.ui:dialog.wakeWord') || NONE_WAKE_WORD)
   const dialogWakeWordUrl = ref<string>(localStorage.getItem('openhab.ui:dialog.wakeWordUrl') || '')
-  const assistSelectedLlmTools = ref<string[] | null>(localStorage.getItem('openhab.ui:assist.llmtools.selected')?.split(',') ?? null)
+  // The old saved selection left out tools added later, so drop it and start with all tools
+  localStorage.removeItem('openhab.ui:assist.llmtools.selected')
+  // Tools the user turned off are saved, so tools added later are on
+  const assistExcludedLlmTools = ref<string[]>(
+    localStorage
+      .getItem('openhab.ui:assist.llmtools.excluded')
+      ?.split(',')
+      .filter((s) => s.length) ?? []
+  )
   const assistShowGenericToolVisualisation = ref<boolean>(localStorage.getItem('openhab.ui:assist.showGenericToolVisualisation') === 'true')
 
   const codeMirrorSettings = reactive({
@@ -294,10 +302,9 @@ export const useUIOptionsStore = defineStore('uiOptions', () => {
   })
 
   watch(
-    assistSelectedLlmTools,
+    assistExcludedLlmTools,
     (v) => {
-      if (!v) return
-      localStorage.setItem('openhab.ui:assist.llmtools.selected', v.filter((s) => s.length).join(','))
+      localStorage.setItem('openhab.ui:assist.llmtools.excluded', v.join(','))
     },
     { deep: true }
   )
@@ -388,7 +395,7 @@ export const useUIOptionsStore = defineStore('uiOptions', () => {
     dialogTriggerOnConnect,
     dialogWakeWord,
     dialogWakeWordUrl,
-    assistSelectedLlmTools,
+    assistExcludedLlmTools,
     assistShowGenericToolVisualisation,
 
     codeMirrorSettings,

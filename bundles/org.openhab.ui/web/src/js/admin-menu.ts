@@ -133,6 +133,16 @@ const adminMenuItems: Record<AdminMenuSection, AdminMenuItemDefinition[]> = {
       isVisible: (runtimeStore) => hasEndpoint(runtimeStore, 'persistence')
     },
     {
+      id: 'ai-tools',
+      kind: 'link',
+      titleKey: 'settings.ai-tools.title',
+      footerKey: 'settings.ai-tools.footer',
+      link: '/settings/ai-tools/',
+      icon: 'hammer',
+      pageGroup: 'configuration',
+      isVisible: (runtimeStore) => hasEndpoint(runtimeStore, 'voice')
+    },
+    {
       id: 'pages',
       kind: 'link',
       titleKey: 'settings.pages.title',
